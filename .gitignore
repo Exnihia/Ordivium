@@ -1,0 +1,9 @@
+*.json
+*.bak
+*.log
+__pycache__/
+node_modules/
+.tmp/
+data/
+backups/
+.env*
