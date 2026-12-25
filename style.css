@@ -95,6 +95,7 @@ article:has(.subtasks) .tick{align-self:flex-start;margin-top:3px}
 .meter{font-size:12px;color:var(--dim)}
 progress{width:60px;height:6px;accent-color:var(--color)}
 .board .line{flex-wrap:wrap;margin-bottom:22px}
+.board .sort + select{margin-left:0}
 .board .empty{min-height:365px}
 dialog{width:min(560px,94vw);color:var(--fg);max-height:92dvh}
 dialog:has(.task-info){width:min(840px,94vw)}
@@ -133,7 +134,7 @@ input{accent-color:var(--accent)}
  .columns>div+div{padding:16px 0 0;border:0;border-top:1px solid var(--border)}
  .columns>div{padding:0}.tools span{display:none}.bar{gap:12px}
 }
-@media(max-width:700px){
+@media(max-width:780px){
  .bar{height:auto;flex-wrap:wrap;padding:12px 0;gap:11px}nav{order:3;width:100%;gap:0;justify-content:space-between}
  nav button{font-size:13px;gap:5px;padding:8px 6px}
  .mast{gap:9px;flex-wrap:wrap;margin:18px 0}h1{font-size:21px}.mast span{font-size:12px}
@@ -143,7 +144,8 @@ input{accent-color:var(--accent)}
  article{padding:10px 6px}.control{gap:3px}.control input[type=range]{width:20%}.pair{gap:6px}
  .day small{right:0;top:0;font-size:9px}.day{height:64px}.day span{font-size:10px}
 }
-@media(max-width:390px){.mast span,nav button svg{display:none}.range{margin:0}.control input[type=range]{width:15%}}
+@media(max-width:460px){nav button svg{display:none}}
+@media(max-width:390px){.mast span{display:none}.range{margin:0}.control input[type=range]{width:15%}}
 @media(max-width:440px){#deadline{grid-column:1/-1}#deadline:not([hidden])+.task-people{grid-column:1/-1}}
 dialog{padding-block:0;scroll-padding-block:76px}
 form{padding-block:0 16px}

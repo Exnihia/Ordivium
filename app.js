@@ -1,6 +1,7 @@
 const $=s=>document.querySelector(s)
 const main=$('main'),modal=$('dialog'),form=$('form')
 const paths={
+ 全部显示:'M4 6h1m4 0h11M4 12h1m4 0h11M4 18h1m4 0h11',
  总览:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
  物理:'M20 4C15-1-1 15 4 20S25 9 20 4ZM4 4C-1 9 15 25 20 20S9-1 4 4ZM11 12a1 1 0 1 0 2 0 1 1 0 1 0-2 0',
  业余学习:'M12 6Q7 3 2 5v15q5-2 10 1 5-3 10-1V5q-5-2-10 1v15',
@@ -21,8 +22,9 @@ const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll
 const opt=(value,label,active)=>`<option value="${esc(value)}" ${active===value?'selected':''}>${esc(label)}</option>`
 const btn=(action,label,cls='',title='')=>`<button type="button" data-act="${action}" class="${cls}" ${title?`title="${title}" aria-label="${title}"`:''}>${label}</button>`
 const heading=(symbol,name)=>`<h2>${icon(symbol)}${name}</h2>`
-const tabs=['总览',...areas]
-let database,state,page='总览',group='',sort='截止最近',filter='全部',month=today().slice(0,7)
+const tabs=['总览','全部显示',...areas]
+const orders={总览:'截止最近',全部显示:'截止最近'}
+let database,state,page='总览',group='',filter='全部',month=today().slice(0,7)
 let start=today(),end=start,busy=false,ready=false,timer
 function notice(s){
   $('#notice').textContent=s
@@ -68,17 +70,30 @@ function taskRow(t){
 function empty(title,desc){
   return `<div class="empty"><img src="trail.svg" alt=""><b>${title}</b><small>${desc}</small></div>`
 }
-function recent(tasks){
-  const list=tasks.filter(t=>pending(t)&&t.due)
-  list.sort((a,b)=>{
-    const byDate=deadline(a.due).localeCompare(deadline(b.due))
-    if(sort==='截止最晚') return -byDate
-    if(sort==='进度最低') return a.progress-b.progress||byDate
-    if(sort==='硬性优先') return Number(b.kind==='硬性')-Number(a.kind==='硬性')||byDate
+function sortControl(){
+  const options=['截止最近','截止最晚','硬性优先','进度最低']
+  if(page==='全部显示') options.push('进度最高','按板块','按名称','最新创建')
+  return `<label class="sort">${icon('sort')}<select aria-label="排序" id="sort">${options.map(x=>opt(x,x,orders[page])).join('')}</select></label>`
+}
+function sortTasks(list){
+  const order=orders[page]
+  // 重放后的任务按创建事件顺序排列，筛选保留这个顺序。
+  if(order==='最新创建') return list.reverse()
+  return list.sort((a,b)=>{
+    const byDate=a.due&&b.due ? deadline(a.due).localeCompare(deadline(b.due))*(order==='截止最晚'?-1:1)
+      : Number(!!b.due)-Number(!!a.due)
+    if(order==='进度最低') return a.progress-b.progress||byDate
+    if(order==='进度最高') return b.progress-a.progress||byDate
+    if(order==='硬性优先') return Number(b.kind==='硬性')-Number(a.kind==='硬性')||byDate
+    if(order==='按板块') return areas.indexOf(source(a).area)-areas.indexOf(source(b).area)||byDate
+    if(order==='按名称') return a.name.localeCompare(b.name,'zh-CN',{numeric:true})
     return byDate
   })
+}
+function recent(tasks){
+  const list=sortTasks(tasks.filter(t=>pending(t)&&t.due))
   return `<section class="recent"><div class="line">${heading('clock','近期截止')}<i>${list.length}</i>
-    <label class="sort">${icon('sort')}<select aria-label="排序" id="sort">${['截止最近','截止最晚','硬性优先','进度最低'].map(x=>opt(x,x,sort)).join('')}</select></label></div>
+    ${sortControl()}</div>
     <div class="list">${list.map(taskRow).join('')||empty('暂无即将截止的任务','新建带有截止日期的任务后，会在这里显示')}</div>
     <footer>${areas.map(a=>`<span class="${areaClass(a)}"><u></u>${a}</span>`).join('')}</footer></section>`
 }
@@ -116,13 +131,16 @@ function history(){
     <div class="feed">${urgent.map(t=>entry(t,t.kind+' · '+urgency(t,end))).join('')||'<small>暂无临近截止的任务</small>'}</div></div></div></section>`
 }
 function board(tasks){
-  const groups=[...state.groups.values()].filter(g=>g.area===page)
-  const list=tasks.filter(t=>source(t).area===page&&(!group||t.group===group)
+  const all=page==='全部显示'
+  const groups=[...state.groups.values()].filter(g=>all||g.area===page)
+  const list=tasks.filter(t=>(all||(source(t).area===page&&(!group||t.group===group)))
     &&(filter==='全部'||pending(t)===(filter==='进行中')))
-  return `<section class="board ${areaClass(page)}"><div class="line">
+  if(all) sortTasks(list)
+  const controls=all ? `<strong>任务</strong><i>${list.length}</i>${sortControl()}` : `
     ${btn('group:','全部子板块',group?'':'active')}
     ${groups.map(g=>btn('group:'+g.id,esc(g.name),group===g.id?'active':'')).join('')}
-    ${btn('addGroup',icon('plus')+'子板块','outline')}
+    ${btn('addGroup',icon('plus')+'子板块','outline')}`
+  return `<section class="board ${areaClass(page)}"><div class="line">${controls}
     <select id="filter" aria-label="任务状态">${['全部','进行中','已完成'].map(x=>opt(x,x,filter)).join('')}</select></div>
     ${list.map(taskRow).join('')||empty('暂无任务',groups.length?'可以新建任务或切换筛选条件':'点击「新建任务」即可同时创建子板块')}</section>`
 }
@@ -133,8 +151,9 @@ function render(){
     <span>${d.getMonth()+1}月${d.getDate()}日 · 星期${week[(d.getDay()+6)%7]}</span>
     ${btn('new',icon('plus')+'新建任务','primary')}</div>`+
     (page==='总览'?'<div class="dashboard">'+recent(tasks)+calendar(tasks)+'</div>'+history():board(tasks))
-  if($('#sort')) $('#sort').onchange=e=>{sort=e.target.value;render()}
-  if($('#filter')) $('#filter').onchange=e=>{filter=e.target.value;render()}
+  $('nav .selected').setAttribute('aria-current','page')
+  if($('#sort')) $('#sort').onchange=e=>{orders[page]=e.target.value;render();$('#sort').focus()}
+  if($('#filter')) $('#filter').onchange=e=>{filter=e.target.value;render();$('#filter').focus()}
 }
 function dialog(title,html,submit,save='保存'){
   $('#body').innerHTML=`<div class="line"><h2>${title}</h2>${btn('close',icon('close'),'','关闭')}</div>`+html+
@@ -214,7 +233,7 @@ form.oninput=e=>{
   if(el.dataset.id) average()
 }
 function editor(t,day){
-  const area=t?source(t).area:page==='总览'?areas[0]:page
+  const area=t?source(t).area:areas.includes(page)?page:areas[0]
   const task=t||{id:uid(),name:'',people:'',work:'',progress:0,parts:[],kind:day?'硬性':'无限期',due:day||''}
   dialog(t?'编辑任务':'新建任务',`
     <div class="task-info">
@@ -248,7 +267,7 @@ function editor(t,day){
         }))}
       batch.push({type:t?'update':'create',data})
       await persist(batch)
-      if(!t&&page!=='总览'){group=gid;filter='全部';render()}
+      if(!t&&page!=='总览'){group=areas.includes(page)?gid:'';filter='全部';render()}
     },t?'保存修改':'创建任务')
   $('#parts').onkeydown=e=>{
     if(e.key!=='Enter'||!e.ctrlKey||e.shiftKey||e.altKey||e.metaKey||e.isComposing) return
