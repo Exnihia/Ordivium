@@ -208,16 +208,19 @@ function editor(t,day){
   const area=t?source(t).area:page==='总览'?areas[0]:page
   const task=t||{id:uid(),name:'',people:'',work:'',progress:0,parts:[],kind:day?'硬性':'无限期',due:day||''}
   dialog(t?'编辑任务':'新建任务',`
-    <label>任务名称<input id="name" required maxlength="120" placeholder="准备做什么？" value="${esc(task.name)}"></label>
-    <div class="pair"><label>板块<select id="area" ${t?'disabled':''}>${areas.map(a=>opt(a,a,area)).join('')}</select></label>
-    <label>子板块<select id="group" ${t?'disabled':''}></select></label></div>
+    <div class="task-info">
+    <h3>基本信息</h3>
+    <label class="task-name">任务名称<input id="name" required maxlength="120" placeholder="准备做什么？" value="${esc(task.name)}"></label>
+    <label>板块<select id="area" ${t?'disabled':''}>${areas.map(a=>opt(a,a,area)).join('')}</select></label>
+    <label>子板块<select id="group" ${t?'disabled':''}></select></label>
     <div id="extra">${groupInput}</div>
-    <div class="pair"><label>截止类型<select id="kind">${['无限期','硬性','软性'].map(x=>opt(x,x,task.kind)).join('')}</select></label>
-    <label id="precision">日期精度<select id="unit">${opt('date','具体日期','')+opt('month','只到月份',task.due.length===7?'month':'')}</select></label></div>
+    <label>截止类型<select id="kind">${['无限期','硬性','软性'].map(x=>opt(x,x,task.kind)).join('')}</select></label>
+    <label id="precision">日期精度<select id="unit">${opt('date','具体日期','')+opt('month','只到月份',task.due.length===7?'month':'')}</select></label>
     <label id="deadline">截止时间<input id="due" required></label>
-    <label>合作者<input id="people" placeholder="选填" value="${esc(task.people)}"></label>
-    <label>具体工作<textarea id="work" rows="2" placeholder="记录工作内容或备注">${esc(task.work)}</textarea></label>
-    <div id="total">任务进度${control(task)}</div>
+    <label class="task-people">合作者<input id="people" placeholder="选填" value="${esc(task.people)}"></label>
+    <label class="task-work">具体工作<textarea id="work" rows="2" placeholder="记录工作内容或备注">${esc(task.work)}</textarea></label>
+    </div>
+    <div id="total"><h3>任务进度</h3>${control(task)}</div>
     <div class="line"><b>小任务</b>${btn('part',icon('plus')+'添加小任务','link')}</div>
     <div id="parts">${task.parts.map(p=>control(p,p.id)).join('')}</div>
     <small>调整小任务时按平均值更新总进度，也可手动设置总进度。</small>

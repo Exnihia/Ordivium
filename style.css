@@ -95,6 +95,13 @@ progress{width:60px;height:6px;accent-color:var(--color)}
 .board .line{flex-wrap:wrap;margin-bottom:22px}
 .board .empty{min-height:365px}
 dialog{width:min(560px,94vw);color:var(--fg);max-height:92dvh}
+dialog:has(.task-info){width:min(840px,94vw)}
+.task-info{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px 14px}
+.task-info h3,.task-work,#extra{grid-column:1/-1}
+.task-name{grid-column:span 2}
+.task-info:has(#deadline[hidden]) .task-people{grid-column:2/-1}
+.task-info h3,#total h3{color:var(--accent)}
+#total{border-top:1px solid var(--border);padding-top:13px}
 dialog::backdrop{background:#03080db0;backdrop-filter:blur(4px)}
 #body,form label{display:grid;gap:13px}
 #body{grid-template-columns:minmax(0,1fr)}
@@ -119,6 +126,7 @@ input{accent-color:var(--accent)}
  .row{gap:9px}.meter progress{display:none}.dashboard{gap:14px}
 }
 @media(max-width:860px){
+ .task-info{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
  .dashboard,.columns{grid-template-columns:1fr}.recent{height:410px}
  .columns>div+div{padding:16px 0 0;border:0;border-top:1px solid var(--border)}
  .columns>div{padding:0}.tools span{display:none}.bar{gap:12px}
@@ -134,6 +142,7 @@ input{accent-color:var(--accent)}
  .day small{right:0;top:0;font-size:9px}.day{height:64px}.day span{font-size:10px}
 }
 @media(max-width:390px){.mast span,nav button svg{display:none}.range{margin:0}.control input[type=range]{width:15%}}
+@media(max-width:440px){#deadline{grid-column:1/-1}#deadline:not([hidden])+.task-people{grid-column:1/-1}}
 dialog{padding-block:0;scroll-padding-block:76px}
 form{padding-block:0 16px}
 #body>.line:first-child,.actions{position:sticky;z-index:1;background:var(--panel)}
