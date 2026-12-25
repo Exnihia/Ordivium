@@ -184,6 +184,15 @@ function control(p,id=''){
     <input type="number" aria-label="进度百分比" required min="0" max="100" value="${p.progress}">%
     ${id?btn('remove',icon('close'),'','移除小任务'):''}</div>`
 }
+function addPart(after){
+  const parts=$('#parts')
+  const html=control({name:'',progress:0},uid())
+  if(after) after.insertAdjacentHTML('afterend',html)
+  else parts.insertAdjacentHTML('beforeend',html)
+  const row=after?after.nextElementSibling:parts.lastElementChild
+  row.querySelector('[type=text]').focus()
+  average()
+}
 function setProgress(el,value){
   el.querySelector('[type=checkbox]').checked=value===100
   el.querySelector('[type=range]').value=value
@@ -241,6 +250,13 @@ function editor(t,day){
       await persist(batch)
       if(!t&&page!=='总览'){group=gid;filter='全部';render()}
     },t?'保存修改':'创建任务')
+  $('#parts').onkeydown=e=>{
+    if(e.key!=='Enter'||!e.ctrlKey||e.shiftKey||e.altKey||e.metaKey||e.isComposing) return
+    const row=e.target.closest('.control')
+    if(!row) return
+    e.preventDefault()
+    if(!e.repeat) addPart(row)
+  }
   const groups=()=>{
     $('#group').innerHTML=[...state.groups.values()].filter(g=>g.area===$('#area').value)
       .map(g=>opt(g.id,g.name,t?.group||group)).join('')+'<option value="">＋ 新建子板块</option>'
@@ -302,10 +318,7 @@ document.addEventListener('click',e=>{
       })
       case 'new':return editor()
       case 'edit':return editor(t)
-      case 'part':
-        $('#parts').insertAdjacentHTML('beforeend',control({name:'',progress:0},uid()))
-        $('#parts .control:last-child [type=text]').focus()
-        return average()
+      case 'part':return addPart()
       case 'remove':el.closest('.control').remove();return average()
       case 'delete':
         if(confirm('确认删除「'+t.name+'」？历史记录会保留。')) await saveEvent('delete',{id})
