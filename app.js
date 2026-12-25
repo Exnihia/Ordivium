@@ -1,6 +1,7 @@
 const $=s=>document.querySelector(s)
 const main=$('main'),modal=$('dialog'),form=$('form')
 const paths={
+ shuffle:'M3 6h3q2 0 4 3l4 6q2 3 4 3h3m-3-3 3 3-3 3M3 18h3q2 0 4-3m4-6q2-3 4-3h3m-3-3 3 3-3 3',
  全部显示:'M4 6h1m4 0h11M4 12h1m4 0h11M4 18h1m4 0h11',
  总览:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
  物理:'M20 4C15-1-1 15 4 20S25 9 20 4ZM4 4C-1 9 15 25 20 20S9-1 4 4ZM11 12a1 1 0 1 0 2 0 1 1 0 1 0-2 0',
@@ -149,6 +150,7 @@ function render(){
   const d=new Date(),tasks=[...state.tasks.values()]
   main.innerHTML=`<div class="mast"><h1>${page==='总览'?'任务总览':page}</h1>
     <span>${d.getMonth()+1}月${d.getDate()}日 · 星期${week[(d.getDay()+6)%7]}</span>
+    ${btn('draw',icon('shuffle')+'随机任务','link')}
     ${btn('new',icon('plus')+'新建任务','primary')}</div>`+
     (page==='总览'?'<div class="dashboard">'+recent(tasks)+calendar(tasks)+'</div>'+history():board(tasks))
   $('nav .selected').setAttribute('aria-current','page')
@@ -218,9 +220,10 @@ function setProgress(el,value){
   el.querySelector('[type=number]').value=value
 }
 const progress=el=>Number(el.querySelector('[type=number]').value)
+const meanProgress=values=>Math.floor(values.reduce((sum,n)=>sum+n,0)/values.length)
 function average(){
   const parts=[...document.querySelectorAll('#parts .control')]
-  if(parts.length) setProgress($('#total .control'),Math.floor(parts.reduce((sum,p)=>sum+progress(p),0)/parts.length))
+  if(parts.length) setProgress($('#total .control'),meanProgress(parts.map(progress)))
 }
 form.oninput=e=>{
   const el=e.target.closest('.control')
@@ -231,6 +234,63 @@ form.oninput=e=>{
     el.querySelector('[type=range]').value=n
   }else setProgress(el,n)
   if(el.dataset.id) average()
+}
+let pool={area:'',soft:true,open:true}
+try{
+  const saved=JSON.parse(localStorage.getItem('drawPool'))
+  if(saved&&['','物理','娱乐'].includes(saved.area))
+    pool={area:saved.area,soft:saved.soft!==false,open:saved.open!==false}
+}catch{}
+function randomDialog(){
+  let task,part,drawCount
+  dialog('随机任务',`
+    <fieldset id="pool" class="line" aria-label="随机池">
+      <select aria-label="随机范围">${opt('','全部板块',pool.area)+opt('物理','纯工作（物理）',pool.area)+opt('娱乐','纯娱乐',pool.area)}</select>
+      <label><input type="checkbox" id="soft" ${pool.soft?'checked':''}>含软性</label>
+      <label><input type="checkbox" id="openEnded" ${pool.open?'checked':''}>含无限期</label>
+    </fieldset>
+    <small id="poolInfo"></small>
+    <div id="pick" aria-live="polite"></div>`,async()=>{
+      if(!task) return
+      const value=progress($('#pick .control'))
+      const parts=task.parts.map(p=>p.id===part?.id?{...p,progress:value}:p)
+      const total=part&&value!==part.progress?meanProgress(parts.map(p=>p.progress)):task.progress
+      await saveChange('update',{...task,parts,progress:part?total:value})
+    },'保存进度')
+  $('.actions').insertAdjacentHTML('afterbegin','<button id="again" type="button" class="link">'+icon('shuffle')+'换一个</button>')
+  const pick=$('#pick'),again=$('#again'),settings=$('#pool')
+  function draw(previous){
+    const result=drawTask(state,pool,previous)
+    drawCount=result.count
+    task=result.task
+    part=task?.parts.find(pending)
+    $('#poolInfo').textContent='随机池 · '+result.count+' 项未完成任务，越紧迫越容易抽中'
+    again.disabled=result.count<2
+    $('.actions .primary').disabled=!task
+    if(!task){
+      pick.textContent='没有符合条件的任务，请调整随机池或新建任务。'
+      return
+    }
+    const g=source(task)
+    pick.innerHTML=`<small class="${areaClass(g.area)}"><em>${g.area}</em> · ${esc(g.name)} · ${task.due?task.kind+' · '+urgency(task,today()):'无限期'}</small>
+      <h2>${esc(task.name)}</h2>
+      <div>${part?'小任务 · '+esc(part.name):'任务进度'}</div>
+      ${control(part||task)}`
+  }
+  settings.onchange=()=>{
+    pool={area:$('#pool select').value,soft:$('#soft').checked,open:$('#openEnded').checked}
+    try{localStorage.setItem('drawPool',JSON.stringify(pool))}
+    catch{$('#error').textContent='随机池设置仅本次生效，浏览器未能保存偏好。'}
+    draw()
+  }
+  again.onclick=()=>draw(task.id)
+  pick.oninput=({target})=>{
+    const value=target.type==='checkbox'?(target.checked?100:0):Number(target.value)
+    settings.disabled=!target.validity.valid||value!==(part||task).progress
+    again.disabled=settings.disabled||drawCount<2
+  }
+  draw()
+  $('#pick [type=range]')?.focus()
 }
 function editor(t,day){
   const area=t?source(t).area:areas.includes(page)?page:areas[0]
@@ -337,6 +397,7 @@ document.addEventListener('click',e=>{
         group=g.id;render()
       })
       case 'new':return editor()
+      case 'draw':return randomDialog()
       case 'edit':return editor(t)
       case 'part':return addPart()
       case 'remove':el.closest('.control').remove();return average()

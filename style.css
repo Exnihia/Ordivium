@@ -28,6 +28,14 @@ nav button svg,em{color:var(--color)}
 #theme{border-left:1px solid var(--border);border-radius:0;padding:5px 4px 5px 19px}
 #theme svg{width:21px;height:21px}
 .mast{margin:31px 0 23px;gap:18px}
+.mast .primary{margin-left:0}
+#pool{border:0;padding:0;margin:0;min-width:0;flex-wrap:wrap;gap:14px}
+#pool label{display:flex;align-items:center;cursor:pointer}
+#pick{background:var(--bg);border-radius:12px;padding:16px;overflow-wrap:anywhere}
+#pick h2{margin:6px 0 18px}
+#pick input[type=range]{flex:1}
+#again{margin-right:auto}
+button:disabled,#pool:disabled{opacity:.5;cursor:default}
 h1{font-size:27px;letter-spacing:1px}
 .primary,.today b,.checked{background:var(--accent);color:#102922;font-weight:650}
 .light .primary,.light .today b,.light .checked{color:white}
