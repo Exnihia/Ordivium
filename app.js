@@ -429,7 +429,7 @@ document.addEventListener('click',e=>{
       case 'export':{
         const a=document.createElement('a')
         a.href=URL.createObjectURL(new Blob([JSON.stringify(pack(database),null,2)],{type:'application/json'}))
-        a.download='行迹-'+today()+'.json'
+        a.download='Ordivium-'+today()+'.json'
         a.click()
         setTimeout(()=>URL.revokeObjectURL(a.href),5000)
         return

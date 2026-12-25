@@ -26,6 +26,11 @@ test('按本地日期回看完成、重新打开和删除，导出再导入保�
   assert.equal(snapshot('05').tasks.size,0)
   assert.equal(restored.events.map(e=>e.type).join(','),'create,complete,progress')
 })
+test('旧版混合备份导入后以 Ordivium 格式导出，保留全部记录',()=>{
+  const file=pack(unpack(legacy(log)))
+  assert.equal(file.format,'ordivium-hybrid-v2')
+  assert.deepEqual(pack(unpack({...file,format:'xingji-hybrid-v2'})),file)
+})
 test('月份截止日期兼容闰年及跨年',()=>{
   assert.equal(deadline('2028-02'),'2028-02-29')
   assert.equal(deadline('2027-02'),'2027-02-28')

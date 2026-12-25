@@ -18,7 +18,7 @@ const named=s=>typeof s==='string' && s.trim() && s.length<=120
 function check(ok,message='事件或任务数据无效'){
   if(!ok) throw Error(message)
 }
-const format='xingji-hybrid-v2'
+const format='ordivium-hybrid-v2'
 const emptyData=()=>({groups:new Map(),tasks:new Map(),events:[]})
 const pack=db=>({format,groups:[...db.groups.values()],tasks:[...db.tasks.values()],events:db.events})
 function validateStamp(e,ids,version){
@@ -122,7 +122,7 @@ function unpack(file){
       applyCommand(db,current,e)
     }
   }else{
-    check(file.format===format&&Array.isArray(file.groups)&&Array.isArray(file.tasks),'文件格式或版本不支持')
+    check((file.format===format||file.format==='xingji-hybrid-v2')&&Array.isArray(file.groups)&&Array.isArray(file.tasks),'文件格式或版本不支持')
     const current=new Map()
     for(const g of file.groups) applyCommand(db,current,{type:'group',data:g})
     for(const t of file.tasks){
@@ -153,7 +153,7 @@ const storageLayer=(()=>{
     db=await new Promise((resolve,reject)=>{
       const req=indexedDB.open('xingji',2)
       let failure
-      req.onblocked=()=>reject(Error('请关闭其他行迹窗口后刷新，以完成数据库升级'))
+      req.onblocked=()=>reject(Error('请关闭其他 Ordivium 窗口后刷新，以完成数据库升级'))
       req.onupgradeneeded=e=>{
         const tx=req.transaction
         for(const name of ['groups','tasks']) req.result.createObjectStore(name,{keyPath:'id'})

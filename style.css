@@ -16,7 +16,7 @@ svg:not(.brand svg){width:18px;height:18px;stroke:currentColor;stroke-width:1.8;
 .wrap{width:min(1280px,92%);margin:auto}
 header{background:var(--panel);border-bottom:1px solid var(--border)}
 .bar{height:74px;gap:6%}
-.brand{font-size:22px;letter-spacing:2px;gap:11px}
+.brand{font-size:22px;letter-spacing:.5px;gap:11px}
 .brand svg,h2 svg,.link,.active,.selected{color:var(--accent)}
 nav,.tools,.mast span,small,footer,.range{color:var(--dim)}
 nav button{padding:10px 18px;font-weight:500;font-size:15px}
@@ -142,9 +142,11 @@ input{accent-color:var(--accent)}
  .columns>div+div{padding:16px 0 0;border:0;border-top:1px solid var(--border)}
  .columns>div{padding:0}.tools span{display:none}.bar{gap:12px}
 }
-@media(max-width:780px){
+@media(max-width:900px){
  .bar{height:auto;flex-wrap:wrap;padding:12px 0;gap:11px}nav{order:3;width:100%;gap:0;justify-content:space-between}
  nav button{font-size:13px;gap:5px;padding:8px 6px}
+}
+@media(max-width:780px){
  .mast{gap:9px;flex-wrap:wrap;margin:18px 0}h1{font-size:21px}.mast span{font-size:12px}
  .primary{padding:9px 10px;gap:4px}.wrap{width:94%}section,dialog{padding:14px}
  h2{font-size:16px;gap:5px}.line{flex-wrap:wrap;gap:6px}.months{gap:1px}.months b{min-width:auto;font-size:13px}
