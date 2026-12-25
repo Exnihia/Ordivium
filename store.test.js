@@ -3,19 +3,20 @@ const {test}=require('node:test')
 const assert=require('node:assert/strict')
 const vm=require('node:vm')
 const code=require('node:fs').readFileSync(__dirname+'/store.js','utf8')
-const {uid,makeEvent,replay,deadline,pack,unpack}=vm.runInNewContext(
-  code+'\n;({uid,makeEvent,replay,deadline,pack,unpack})',{crypto:require('node:crypto')}
+const {uid,prepare,replay,deadline,pack,unpack}=vm.runInNewContext(
+  code+'\n;({uid,prepare,replay,deadline,pack,unpack})',{crypto:require('node:crypto')}
 )
 const group={id:uid(),area:'物理',name:'练习'}
 const task={id:uid(),group:group.id,name:'练习题',people:'',work:'',kind:'软性',due:'2028-02',
   progress:0,parts:[{id:uid(),name:'第一题',progress:0}]}
-const event=(day,type,data)=>({...makeEvent(type,data),day:'2028-02-'+day})
+const event=(day,type,data)=>({version:1,id:uid(),at:new Date().toISOString(),type,data,day:'2028-02-'+day})
+const legacy=events=>({format:'xingji-events-v1',events})
 const log=[event('01','group',group),event('01','create',task),
   event('03','update',{...task,progress:100,parts:[{...task.parts[0],progress:100}]}),
   event('04','update',task),event('05','delete',{id:task.id})]
 
 test('按本地日期回看完成、重新打开和删除，导出再导入保留历史',()=>{
-  const restored=unpack(JSON.parse(JSON.stringify(pack(log))))
+  const restored=unpack(JSON.parse(JSON.stringify(pack(unpack(legacy(log))))))
   const snapshot=day=>replay(restored,'2028-02-'+day)
   assert.equal(snapshot('02').tasks.get(task.id).progress,0)
   assert.equal(snapshot('03').tasks.get(task.id).progress,100)
@@ -23,7 +24,7 @@ test('按本地日期回看完成、重新打开和删除，导出再导入保�
   assert.equal(snapshot('04').tasks.get(task.id).progress,0)
   assert.match(snapshot('04').changes.at(-1).label,/重新打开/)
   assert.equal(snapshot('05').tasks.size,0)
-  assert.equal(snapshot('05').changes.at(-1).task.name,task.name)
+  assert.equal(restored.events.map(e=>e.type).join(','),'create,complete,progress')
 })
 test('月份截止日期兼容闰年及跨年',()=>{
   assert.equal(deadline('2028-02'),'2028-02-29')
@@ -32,11 +33,44 @@ test('月份截止日期兼容闰年及跨年',()=>{
   assert.equal(deadline(''),'')
 })
 test('拒绝孤立任务、重复事件、错误版本、无效日期和无效进度',()=>{
-  assert.equal(unpack(pack([])).length,0)
-  assert.throws(()=>unpack(pack([log[1]])))
-  assert.throws(()=>unpack(pack([...log,log[0]])))
-  assert.throws(()=>unpack({...pack(log),format:'unknown'}))
+  assert.equal(unpack(legacy([])).events.length,0)
+  assert.throws(()=>unpack(legacy([log[1]])))
+  assert.throws(()=>unpack(legacy([...log,log[0]])))
+  assert.throws(()=>unpack({...pack(unpack(legacy(log))),format:'unknown'}))
   for(const patch of [{due:'2028-02-30'},{due:'2028-13'},{progress:-1},{progress:101},{name:' '}]){
-    assert.throws(()=>unpack(pack([log[0],event('01','create',{...task,...patch})])))
+    assert.throws(()=>unpack(legacy([log[0],event('01','create',{...task,...patch})])))
+  }
+})
+
+test('资料和小任务结构直接保存，进度只从事件还原',()=>{
+  let db=unpack(legacy(log.slice(0,2)))
+  const update=data=>{db=prepare(db,replay(db),[{type:'update',data}])}
+  const renamed={...task,name:'新名称',work:'新备注',due:'2028-03',parts:[...task.parts,{id:uid(),name:'第二题',progress:0}]}
+  update(renamed)
+  assert.equal(db.events.length,1)
+  assert.equal(replay(db).changes[0].task.name,task.name)
+  const changed={...renamed,parts:[renamed.parts[0],{...renamed.parts[1],progress:25}]}
+  update(changed)
+  update(changed)
+  assert.equal(db.events.length,2)
+  assert.equal(db.events[1].type,'progress')
+  assert.equal(db.events[1].data.parts.length,1)
+  assert.ok(!('work' in db.events[1].data))
+  const saved=pack(db)
+  assert.ok(!JSON.stringify(saved.tasks).includes('"progress"'))
+  const state=replay(unpack(JSON.parse(JSON.stringify(saved))))
+  assert.equal(state.tasks.get(task.id).parts[1].progress,25)
+  assert.equal(state.tasks.get(task.id).work,'新备注')
+  assert.equal(state.changes.length,2)
+  update({...changed,parts:[]})
+  assert.equal(db.events.length,2)
+  assert.equal(replay(db).tasks.get(task.id).parts.length,0)
+})
+test('混合备份拒绝缺失的记录、重复事件、错误类型和冲突的进度来源',()=>{
+  const saved=pack(unpack(legacy(log)))
+  const [first,second]=saved.events
+  for(const patch of [{groups:[]},{tasks:[]},{events:[]},{events:[first,first]},
+    {events:[first,{...second,type:'progress'}]},{tasks:[{...saved.tasks[0],progress:80}]}]){
+    assert.throws(()=>unpack({...saved,...patch}))
   }
 })

@@ -18,113 +18,202 @@ const named=s=>typeof s==='string' && s.trim() && s.length<=120
 function check(ok,message='事件或任务数据无效'){
   if(!ok) throw Error(message)
 }
-function makeEvent(type,data){
-  return {version:1,id:uid(),at:new Date().toISOString(),day:today(),type,data}
+const format='xingji-hybrid-v2'
+const emptyData=()=>({groups:new Map(),tasks:new Map(),events:[]})
+const pack=db=>({format,groups:[...db.groups.values()],tasks:[...db.tasks.values()],events:db.events})
+function validateStamp(e,ids,version){
+  check(e.version===version && validId(e.id) && !ids.has(e.id) && validDay(e.day)
+    && typeof e.at==='string' && Number.isFinite(Date.parse(e.at)))
+  ids.add(e.id)
 }
-// 任务事件携带本次保存后的完整字段，保留旧版本供历史对照。
-function replay(events,until='9999-12-31'){
-  const groups=new Map(),tasks=new Map(),ids=new Set(),used=new Set(),changes=[]
-  check(Array.isArray(events))
-  for(const e of events){
-    check(e.version===1 && validId(e.id) && !ids.has(e.id) && validDay(e.day)
-      && typeof e.at==='string' && Number.isFinite(Date.parse(e.at)))
-    ids.add(e.id)
-    // 截止日快照只取连续前缀，避免系统时钟回拨造成孤立更新。
-    if(e.day>until) break
-    const t=e.data
-    check(validId(t.id))
-    if(e.type==='group'){
-      check(areas.includes(t.area)&&named(t.name)&&!used.has(t.id),'请填写有效的子板块名称')
-      check(![...groups.values()].some(g=>g.area===t.area && g.name===t.name),'该板块已有同名子板块')
-      groups.set(t.id,t)
-      used.add(t.id)
-      continue
-    }
-    const old=tasks.get(t.id)
-    if(e.type==='delete'){
-      check(old)
-      tasks.delete(t.id)
-      changes.push({day:e.day,task:old,label:'删除任务'})
-      continue
-    }
-    check(e.type==='create'?!used.has(t.id):e.type==='update'&&old&&old.group===t.group)
-    check(groups.has(t.group)&&named(t.name)&&percent(t.progress),'请检查任务名称、子板块和进度')
-    check(typeof t.people==='string' && typeof t.work==='string' && Array.isArray(t.parts))
-    check(t.kind==='无限期'?t.due==='':['硬性','软性'].includes(t.kind)&&typeof t.due==='string'
-      && validDay(t.due.length===7?t.due+'-01':t.due),'请填写有效的截止日期或月份')
-    const partIds=new Set()
-    for(const p of t.parts){
-      check(validId(p.id)&&!partIds.has(p.id)&&named(p.name)&&percent(p.progress),'请检查小任务名称和进度')
-      partIds.add(p.id)
-      const prev=old?.parts.find(x=>x.id===p.id)
-      if((prev?.progress??0)!==p.progress)
-        changes.push({day:e.day,task:t,label:'小任务「'+p.name+'」 · '+transition(prev?.progress??0,p.progress)})
-    }
-    const label=!old?(t.progress===100?'完成任务':'创建任务 · '+t.progress+'%'):
-      old.progress===t.progress?'编辑任务':transition(old.progress,t.progress)
-    changes.push({day:e.day,task:t,label})
-    tasks.set(t.id,t)
-    used.add(t.id)
+function validateTask(t,groups){
+  check(validId(t.id)&&groups.has(t.group)&&named(t.name),'请检查任务名称和子板块')
+  check(typeof t.people==='string' && typeof t.work==='string' && Array.isArray(t.parts))
+  check(t.kind==='无限期'?t.due==='':['硬性','软性'].includes(t.kind)&&typeof t.due==='string'
+    && validDay(t.due.length===7?t.due+'-01':t.due),'请填写有效的截止日期或月份')
+  const ids=new Set()
+  for(const p of t.parts){
+    check(validId(p.id)&&!ids.has(p.id)&&named(p.name),'请检查小任务名称')
+    ids.add(p.id)
   }
-  return {groups,tasks,changes}
+}
+// 表单操作与旧版迁移共用同一套写入规则。数据库行不存百分比。
+function applyCommand(db,current,{type,data:t,id=uid(),at=new Date().toISOString(),day=today()}){
+  check(validId(t.id)&&!db.groups.has(t.id))
+  const old=current.get(t.id)
+  if(type==='group'){
+    check(!db.tasks.has(t.id)&&areas.includes(t.area)&&named(t.name),'请填写有效的子板块名称')
+    check(![...db.groups.values()].some(g=>g.area===t.area&&g.name===t.name),'该板块已有同名子板块')
+    db.groups.set(t.id,{...t,position:db.groups.size})
+    return
+  }
+  if(type==='delete'){
+    check(old)
+    db.tasks.set(t.id,{...db.tasks.get(t.id),deletedDay:day})
+    current.delete(t.id)
+    return
+  }
+  check(type==='create'?!db.tasks.has(t.id):type==='update'&&old&&old.group===t.group)
+  validateTask(t,db.groups)
+  check(percent(t.progress)&&t.parts.every(p=>percent(p.progress)),'请检查任务进度')
+  const {progress,parts,...fields}=t
+  const row={...fields,parts:parts.map(({id,name})=>({id,name})),deletedDay:null}
+  if(!old||JSON.stringify(row)!==JSON.stringify(db.tasks.get(t.id))) db.tasks.set(t.id,row)
+  const changed=parts.filter(p=>p.progress!==(old?.parts.find(x=>x.id===p.id)?.progress??0))
+  if(!old||progress!==old.progress||changed.length){
+    const kind=!old?'create':progress===100&&old.progress!==100?'complete':'progress'
+    db.events.push({version:2,id,at,day,type:kind,data:{id:t.id,name:t.name,progress,parts:changed}})
+  }
+  current.set(t.id,t)
+}
+function prepare(db,state,batch){
+  const next={groups:new Map(db.groups),tasks:new Map(db.tasks),events:db.events.slice()}
+  const current=new Map(state.tasks)
+  for(const command of batch) applyCommand(next,current,command)
+  return next
 }
 function transition(a,b){
   return b===100?'完成任务':(a===100?'重新打开 · ':'')+a+'% → '+b+'%'
 }
-const format='xingji-events-v1'
-const pack=events=>({format,events})
+// 进度只从日志推导。历史记录使用事件名称，截止提醒使用数据库中的最新期限。
+function replay(db,until='9999-12-31'){
+  const {groups,events}=db
+  const tasks=new Map(),changes=[],ids=new Set(),totals=new Map(),parts=new Map()
+  for(const e of events){
+    validateStamp(e,ids,2)
+    if(e.day>until) break
+    const t=e.data,row=db.tasks.get(t.id),before=totals.get(t.id)
+    check(row&&named(t.name)&&percent(t.progress)&&Array.isArray(t.parts))
+    const kind=before===undefined?'create':t.progress===100&&before!==100?'complete':'progress'
+    check(e.type===kind)
+    if(kind==='create') parts.set(t.id,new Map())
+    const values=parts.get(t.id),seen=new Set(),task={id:t.id,name:t.name,group:row.group}
+    for(const p of t.parts){
+      check(validId(p.id)&&!seen.has(p.id)&&named(p.name)&&percent(p.progress))
+      seen.add(p.id)
+      const prev=values.get(p.id)??0
+      check(prev!==p.progress)
+      values.set(p.id,p.progress)
+      changes.push({day:e.day,task,label:'小任务「'+p.name+'」 · '+transition(prev,p.progress)})
+    }
+    check(before!==t.progress||seen.size)
+    if(before!==t.progress){
+      const label=before===undefined?'创建任务 · '+t.progress+'%':transition(before,t.progress)
+      changes.push({day:e.day,task,label})
+      if(before===undefined&&t.progress===100) changes.push({day:e.day,task,label:'完成任务'})
+    }
+    totals.set(t.id,t.progress)
+  }
+  if(until==='9999-12-31') check(totals.size===db.tasks.size,'缺少任务创建事件')
+  for(const [id,progress] of totals){
+    const row=db.tasks.get(id)
+    if(row.deletedDay&&row.deletedDay<=until) continue
+    tasks.set(id,{...row,progress,parts:row.parts.map(p=>({...p,progress:parts.get(id).get(p.id)??0}))})
+  }
+  return {groups,tasks,changes}
+}
 function unpack(file){
-  check(file?.format===format,'文件格式或版本不支持')
-  replay(file.events)
-  return file.events
+  const db=emptyData()
+  check(Array.isArray(file?.events))
+  if(file.format==='xingji-events-v1'){
+    const ids=new Set(),current=new Map()
+    for(const e of file.events){
+      validateStamp(e,ids,1)
+      applyCommand(db,current,e)
+    }
+  }else{
+    check(file.format===format&&Array.isArray(file.groups)&&Array.isArray(file.tasks),'文件格式或版本不支持')
+    const current=new Map()
+    for(const g of file.groups) applyCommand(db,current,{type:'group',data:g})
+    for(const t of file.tasks){
+      validateTask(t,db.groups)
+      check(!db.groups.has(t.id)&&!db.tasks.has(t.id)&&(t.deletedDay===null||validDay(t.deletedDay)))
+      check(!('progress' in t)&&t.parts.every(p=>!('progress' in p)))
+      db.tasks.set(t.id,t)
+    }
+    db.events=file.events
+  }
+  replay(db)
+  return db
 }
 const storageLayer=(()=>{
   let db,revision
+  const stores=['groups','tasks','events','meta']
+  function writeRows(tx,next,previous){
+    for(const name of ['groups','tasks']){
+      const table=tx.objectStore(name)
+      if(!previous) table.clear()
+      for(const [id,row] of next[name]) if(previous?.[name].get(id)!==row) table.put(row)
+    }
+    const log=tx.objectStore('events')
+    if(!previous) log.clear()
+    for(const e of next.events.slice(previous?.events.length??0)) log.add(e)
+  }
   async function open(){
     db=await new Promise((resolve,reject)=>{
-      const req=indexedDB.open('xingji',1)
-      req.onupgradeneeded=()=>{
-        req.result.createObjectStore('events',{autoIncrement:true})
-        req.result.createObjectStore('meta')
+      const req=indexedDB.open('xingji',2)
+      let failure
+      req.onblocked=()=>reject(Error('请关闭其他行迹窗口后刷新，以完成数据库升级'))
+      req.onupgradeneeded=e=>{
+        const tx=req.transaction
+        for(const name of ['groups','tasks']) req.result.createObjectStore(name,{keyPath:'id'})
+        if(!e.oldVersion){
+          req.result.createObjectStore('events',{autoIncrement:true})
+          req.result.createObjectStore('meta')
+          return
+        }
+        // 备份、转换和版本升级同事务提交，失败时整个数据库回到 v1。
+        const all=tx.objectStore('events').getAll()
+        all.onsuccess=()=>{
+          try{
+            const original={format:'xingji-events-v1',events:all.result}
+            const meta=tx.objectStore('meta')
+            meta.put(original,'migrationBackup')
+            writeRows(tx,unpack(original))
+            meta.put(uid(),'revision')
+          }catch(err){ failure=err;tx.abort() }
+        }
       }
-      req.onerror=()=>reject(req.error)
-      req.onsuccess=()=>resolve(req.result)
+      req.onerror=()=>reject(failure||req.error)
+      req.onsuccess=()=>{
+        req.result.onversionchange=()=>req.result.close()
+        resolve(req.result)
+      }
     })
     return new Promise((resolve,reject)=>{
-      const tx=db.transaction(['events','meta'])
-      const all=tx.objectStore('events').getAll()
+      const tx=db.transaction(stores)
+      const [groups,tasks,events]=stores.slice(0,3).map(name=>tx.objectStore(name).getAll())
       const rev=tx.objectStore('meta').get('revision')
-      tx.onabort=()=>reject(tx.error)
+      tx.onabort=()=>reject(tx.error||Error('读取失败'))
       tx.oncomplete=()=>{
-        revision=rev.result
-        resolve(all.result)
+        try{
+          const data=unpack({format,groups:groups.result.sort((a,b)=>a.position-b.position),tasks:tasks.result,events:events.result})
+          revision=rev.result
+          resolve(data)
+        }catch(err){reject(err)}
       }
     })
   }
-  function write(events,backup){
+  function write(next,previous,replace){
     return new Promise((resolve,reject)=>{
-      const tx=db.transaction(['events','meta'],'readwrite')
-      const meta=tx.objectStore('meta'),log=tx.objectStore('events')
-      const req=meta.get('revision'),next=uid()
+      const tx=db.transaction(stores,'readwrite')
+      const meta=tx.objectStore('meta'),req=meta.get('revision'),nextRevision=uid()
       let failure
       req.onsuccess=()=>{
         try{
           check(req.result===revision,'其他窗口已修改数据，请复制未保存的输入后刷新')
-          if(backup){
-            meta.put(pack(backup),'backup')
-            log.clear()
-          }
-          for(const e of events) log.add(e)
-          meta.put(next,'revision')
-        }catch(err){ failure=err; tx.abort() }
+          if(replace) meta.put(pack(previous),'backup')
+          writeRows(tx,next,replace?null:previous)
+          meta.put(nextRevision,'revision')
+        }catch(err){failure=err;tx.abort()}
       }
       tx.onabort=()=>reject(failure||tx.error||Error('写入失败，请检查存储空间'))
-      tx.oncomplete=()=>{revision=next;resolve()}
+      tx.oncomplete=()=>{revision=nextRevision;resolve()}
     })
   }
-  function backup(){
+  function backup(key='backup'){
     return new Promise((resolve,reject)=>{
-      const req=db.transaction('meta').objectStore('meta').get('backup')
+      const req=db.transaction('meta').objectStore('meta').get(key)
       req.onsuccess=()=>resolve(req.result)
       req.onerror=()=>reject(req.error)
     })

@@ -22,7 +22,7 @@ const opt=(value,label,active)=>`<option value="${esc(value)}" ${active===value?
 const btn=(action,label,cls='',title='')=>`<button type="button" data-act="${action}" class="${cls}" ${title?`title="${title}" aria-label="${title}"`:''}>${label}</button>`
 const heading=(symbol,name)=>`<h2>${icon(symbol)}${name}</h2>`
 const tabs=['总览',...areas]
-let events=[],state,page='总览',group='',sort='截止最近',filter='全部',month=today().slice(0,7)
+let database,state,page='总览',group='',sort='截止最近',filter='全部',month=today().slice(0,7)
 let start=today(),end=start,busy=false,ready=false,timer
 function notice(s){
   $('#notice').textContent=s
@@ -103,7 +103,7 @@ function calendar(tasks){
     <div class="grid">${[...week].map(w=>'<small>'+w+'</small>').join('')}${cells}</div></section>`
 }
 function history(){
-  const snapshot=end===today()?state:replay(events,end)
+  const snapshot=end===today()?state:replay(database,end)
   const logs=snapshot.changes.filter(x=>x.day>=start).reverse().sort((a,b)=>b.day.localeCompare(a.day))
   const urgent=[...snapshot.tasks.values()].filter(t=>pending(t)&&t.due&&days(deadline(t.due),end)<=7)
     .sort((a,b)=>deadline(a.due).localeCompare(deadline(b.due)))
@@ -160,16 +160,16 @@ async function run(fn){
   }finally{busy=false}
 }
 async function persist(batch,replace=false){
-  const next=replace?batch:events.concat(batch),projection=replay(next)
-  await storageLayer.write(batch,replace?events:null)
-  events=next
+  const next=replace?batch:prepare(database,state,batch),projection=replay(next)
+  await storageLayer.write(next,database,replace)
+  database=next
   state=projection
   modal.close()
   if(replace){page='总览';group='';start=end=today()}
   render()
-  notice(replace?'已导入，原日志已备份':'已保存')
+  notice(replace?'已导入，原数据已备份':'已保存')
 }
-const saveEvent=(type,data)=>persist([makeEvent(type,data)])
+const saveChange=(type,data)=>persist([{type,data}])
 const groupInput='<label>新子板块名称<input id="groupName" maxlength="120" placeholder="输入子板块名称"></label>'
 function newGroup(area){
   const name=$('#groupName').value.trim()
@@ -238,7 +238,7 @@ function editor(t,day){
       let gid=$('#group').value
       if(!gid){
         const g=newGroup($('#area').value)
-        batch.push(makeEvent('group',g))
+        batch.push({type:'group',data:g})
         gid=g.id
       }
       const data={id:task.id,group:gid,name:$('#name').value.trim(),people:$('#people').value,work:$('#work').value,
@@ -246,7 +246,7 @@ function editor(t,day){
         parts:[...document.querySelectorAll('#parts .control')].map(el=>({
           id:el.dataset.id,name:el.querySelector('[type=text]').value.trim(),progress:progress(el)
         }))}
-      batch.push(makeEvent(t?'update':'create',data))
+      batch.push({type:t?'update':'create',data})
       await persist(batch)
       if(!t&&page!=='总览'){group=gid;filter='全部';render()}
     },t?'保存修改':'创建任务')
@@ -278,21 +278,22 @@ function editor(t,day){
 function range(){
   dialog('查看历史进度',`<div class="pair"><label>开始日期<input type="date" id="start" required max="${today()}" value="${start}"></label>
     <label>结束日期<input type="date" id="end" required max="${today()}" value="${end}"></label></div>
-    <small>包含起止两天，截止提醒按结束日当天的任务状态计算。</small>`,()=>{
+    <small>包含起止两天，截止提醒按结束日的进度和最新截止时间计算。</small>`,()=>{
     const a=$('#start').value,b=$('#end').value
     check(validDay(a)&&validDay(b)&&a<=b,'请检查起止日期')
     start=a;end=b;modal.close();render()
   },'查看')
 }
 $('#files').onclick=()=>run(()=>dialog('数据管理',`
-  <p>数据仅保存在当前浏览器。导出包含已删除任务在内的完整事件日志，请妥善保管。</p>
+  <p>数据仅保存在当前浏览器。导出包含子板块、任务资料和完整进度日志，含已删除任务，请妥善保管。</p>
   ${btn('export','导出 JSON 文件','primary')}
   <label>导入并替换当前数据<input id="file" type="file" accept=".json"></label>
   <p>导入前自动保留一份本地备份。再次导入或恢复时，备份会更新。</p>
-  ${btn('restore','恢复上次导入前的数据','outline')}`))
+  ${btn('restore','恢复上次导入前的数据','outline')}
+  ${btn('migration','恢复升级前的数据','outline')}`))
 async function replace(file){
   const list=unpack(file)
-  if(confirm(`将用 ${list.length} 条事件替换当前全部数据，确认继续？`)) await persist(list,true)
+  if(confirm(`将用 ${list.groups.size} 个子板块、${list.tasks.size} 条任务（含已删除）和 ${list.events.length} 条事件替换当前全部数据，确认继续？`)) await persist(list,true)
 }
 form.onchange=e=>{
   if(e.target.id==='file'&&e.target.files.length) run(async()=>{
@@ -313,7 +314,7 @@ document.addEventListener('click',e=>{
       case 'group': group=id;break
       case 'addGroup': return dialog('新建子板块 · '+page,groupInput,async()=>{
         const g=newGroup(page)
-        await saveEvent('group',g)
+        await saveChange('group',g)
         group=g.id;render()
       })
       case 'new':return editor()
@@ -321,10 +322,10 @@ document.addEventListener('click',e=>{
       case 'part':return addPart()
       case 'remove':el.closest('.control').remove();return average()
       case 'delete':
-        if(confirm('确认删除「'+t.name+'」？历史记录会保留。')) await saveEvent('delete',{id})
+        if(confirm('确认删除「'+t.name+'」？历史记录会保留。')) await saveChange('delete',{id})
         return
       case 'toggle':
-        await saveEvent('update',{...t,progress:pending(t)?100:0})
+        await saveChange('update',{...t,progress:pending(t)?100:0})
         return
       case 'prev':case 'next':{
         const d=dateOf(month+'-01')
@@ -347,14 +348,15 @@ document.addEventListener('click',e=>{
       case 'range':return range()
       case 'export':{
         const a=document.createElement('a')
-        a.href=URL.createObjectURL(new Blob([JSON.stringify(pack(events),null,2)],{type:'application/json'}))
+        a.href=URL.createObjectURL(new Blob([JSON.stringify(pack(database),null,2)],{type:'application/json'}))
         a.download='行迹-'+today()+'.json'
         a.click()
         setTimeout(()=>URL.revokeObjectURL(a.href),5000)
         return
       }
+      case 'migration':
       case 'restore':{
-        const file=await storageLayer.backup()
+        const file=await storageLayer.backup(act==='migration'?'migrationBackup':'backup')
         check(file,'还没有可恢复的备份')
         return replace(file)
       }
@@ -365,8 +367,8 @@ document.addEventListener('click',e=>{
 })
 async function init(){
   try{
-    events=await storageLayer.open()
-    state=replay(events)
+    database=await storageLayer.open()
+    state=replay(database)
     render()
     ready=true
   }catch(e){
