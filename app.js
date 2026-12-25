@@ -58,6 +58,11 @@ function taskRow(t){
       <span><b>${esc(t.name)}</b><small><em>${g.area}</em> · ${esc(g.name)}${t.parts.length?' · 小任务 '+t.parts.filter(p=>!pending(p)).length+'/'+t.parts.length:''}</small></span>
       <span class="meter"><progress value="${t.progress}" max="100"></progress>${t.progress}%</span>
       <span class="due">${dueLabel(t)}<small class="${!done&&t.due&&days(deadline(t.due),today())<=3?'hot':''}">${done?'已完成':t.due?t.kind+' · '+urgency(t,today()):'无截止日期'}</small></span>
+      ${t.parts.length?`<span class="subtasks">${t.parts.map(p=>`
+        <span class="subtask">
+          <span class="${pending(p)?'':'done'}">${esc(p.name)}</span>
+          <span class="meter">${pending(p)?'':icon('check')}${p.progress}%</span>
+        </span>`).join('')}</span>`:''}
     </button></article>`
 }
 function empty(title,desc){
