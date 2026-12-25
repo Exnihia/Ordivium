@@ -44,8 +44,10 @@ select,input,textarea,.outline,.sort{background:var(--bg);border:1px solid var(-
 .sort{gap:4px}
 .sort select{padding:1px 0;border:none;background:transparent}
 option{background:var(--panel)}
-.recent{display:flex;flex-direction:column;position:relative}
-.list{position:absolute;inset:76px 22px 68px;overflow:auto;scrollbar-width:thin}
+.calendar{align-self:start}
+.recent{display:flex;flex-direction:column}
+.list{display:flex;flex-direction:column;flex:1;margin:18px 0 10px}
+.list .empty{flex:1}
 .empty{display:flex;height:100%;min-height:225px;align-items:center;justify-content:center;flex-direction:column;text-align:center}
 .empty img{width:245px;max-width:90%;margin-bottom:14px}
 .empty b{font-size:16px;margin-bottom:6px}
@@ -127,7 +129,7 @@ input{accent-color:var(--accent)}
 }
 @media(max-width:860px){
  .task-info{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
- .dashboard,.columns{grid-template-columns:1fr}.recent{height:410px}
+ .dashboard,.columns{grid-template-columns:1fr}
  .columns>div+div{padding:16px 0 0;border:0;border-top:1px solid var(--border)}
  .columns>div{padding:0}.tools span{display:none}.bar{gap:12px}
 }
@@ -137,7 +139,7 @@ input{accent-color:var(--accent)}
  .mast{gap:9px;flex-wrap:wrap;margin:18px 0}h1{font-size:21px}.mast span{font-size:12px}
  .primary{padding:9px 10px;gap:4px}.wrap{width:94%}section,dialog{padding:14px}
  h2{font-size:16px;gap:5px}.line{flex-wrap:wrap;gap:6px}.months{gap:1px}.months b{min-width:auto;font-size:13px}
- .list{inset:62px 12px 60px}.range button{padding:5px 7px}.row{gap:5px}.due{font-size:12px}
+ .range button{padding:5px 7px}.row{gap:5px}.due{font-size:12px}
  article{padding:10px 6px}.control{gap:3px}.control input[type=range]{width:20%}.pair{gap:6px}
  .day small{right:0;top:0;font-size:9px}.day{height:64px}.day span{font-size:10px}
 }
