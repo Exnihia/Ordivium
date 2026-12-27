@@ -1,6 +1,7 @@
 const $=s=>document.querySelector(s)
 const main=$('main'),modal=$('dialog'),form=$('form')
 const paths={
+ 每日任务:'M4 5h16v16H4zM8 3v4m8-4v4M4 10h16M8 15l3 3 5-5',
  shuffle:'M3 6h3q2 0 4 3l4 6q2 3 4 3h3m-3-3 3 3-3 3M3 18h3q2 0 4-3m4-6q2-3 4-3h3m-3-3 3 3-3 3',
  全部显示:'M4 6h1m4 0h11M4 12h1m4 0h11M4 18h1m4 0h11',
  总览:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
@@ -23,7 +24,7 @@ const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll
 const opt=(value,label,active)=>`<option value="${esc(value)}" ${active===value?'selected':''}>${esc(label)}</option>`
 const btn=(action,label,cls='',title='')=>`<button type="button" data-act="${action}" class="${cls}" ${title?`title="${title}" aria-label="${title}"`:''}>${label}</button>`
 const heading=(symbol,name)=>`<h2>${icon(symbol)}${name}</h2>`
-const tabs=['总览','全部显示',...areas]
+const tabs=['总览','全部显示',...areas,'每日任务']
 const orders={总览:'截止最近',全部显示:'截止最近'}
 let database,state,page='总览',group='',filter='全部',month=today().slice(0,7)
 let start=today(),end=start,busy=false,ready=false,timer
@@ -145,15 +146,68 @@ function board(tasks){
     <select id="filter" aria-label="任务状态">${['全部','进行中','已完成'].map(x=>opt(x,x,filter)).join('')}</select></div>
     ${list.map(taskRow).join('')||empty('暂无任务',groups.length?'可以新建任务或切换筛选条件':'点击「新建任务」即可同时创建子板块')}</section>`
 }
+let dailyDate=''
+function dailyBoard(){
+  const now=today(),day=dailyDate||now,tasks=dailyList(database,day,now)
+  const rows=tasks.map(t=>{
+    const content=`<span><b class="${t.done?'done':''}">${esc(t.name)}</b>
+      ${t.reason?'<small>未完成原因 · '+esc(t.reason)+'</small>':''}</span>
+      <em>${t.done?'已完成':'未完成'}</em>`
+    if(dailyDate) return `<article><div class="row">${content}</div></article>`
+    return `<article>
+      ${btn('dailyToggle:'+t.id,t.done?icon('check'):'','tick '+(t.done?'checked':''),t.done?'标为未完成':'标为完成')}
+      ${btn('dailyEdit:'+t.id,content,'row')}</article>`
+  }).join('')
+  return `<section class="board daily"><div class="line">
+    <label>查看日期 <input id="dailyDate" type="date" value="${day}" max="${now}"></label>
+    ${dailyDate?btn('dailyToday','回到今天','outline'):''}
+    <strong>已完成 ${tasks.filter(t=>t.done).length} / ${tasks.length}</strong>
+    <small>${dailyDate?'历史记录仅供查看':'每天零点重新开始，点击任务可填写未完成原因'}</small></div>
+    ${rows||empty('暂无每日任务',dailyDate?'这一天没有每日任务':'新建一次，每天都会出现在这里')}</section>`
+}
+async function saveDaily(id,values){
+  const next=changeDaily(database,id,values)
+  await storageLayer.write(next,database,false)
+  database=next
+  dailyDate=''
+  modal.close()
+  render()
+  if(id) main.querySelector(`[data-act="dailyToggle:${id}"]`)?.focus()
+  notice('已保存')
+}
+function dailyEditor(task){
+  const day=today(),t=task?dailyOn(task,day):{name:'',done:false,reason:''}
+  dialog(task?'编辑每日任务':'新建每日任务',`
+    <label>任务名称<input id="dailyName" maxlength="120" required value="${esc(t.name)}"></label>
+    <label>今日状态<select id="dailyStatus">${opt('no','未完成',t.done?'yes':'no')}${opt('yes','已完成',t.done?'yes':'no')}</select></label>
+    <label id="reasonField">未完成原因（选填）<textarea id="reason" rows="3" maxlength="500">${esc(t.reason)}</textarea></label>
+    ${task?btn('dailyDelete:'+t.id,icon('trash')+'删除每日任务','danger'):''}`,()=>{
+      check(day===today(),'已跨日，请复制需要保留的内容后关闭并重新打开编辑窗口')
+      return saveDaily(t.id,{name:$('#dailyName').value,done:status.value==='yes',reason:$('#reason').value})
+    })
+  const status=$('#dailyStatus')
+  status.onchange=()=>$('#reasonField').hidden=status.value==='yes'
+  status.onchange()
+}
 function render(){
   $('nav').innerHTML=tabs.map(a=>btn('page:'+a,icon(a)+a,areaClass(a)+(page===a?' selected':''))).join('')
   const d=new Date(),tasks=[...state.tasks.values()]
   main.innerHTML=`<div class="mast"><h1>${page==='总览'?'任务总览':page}</h1>
     <span>${d.getMonth()+1}月${d.getDate()}日 · 星期${week[(d.getDay()+6)%7]}</span>
-    ${btn('draw',icon('shuffle')+'随机任务','link')}
-    ${btn('new',icon('plus')+'新建任务','primary')}</div>`+
-    (page==='总览'?'<div class="dashboard">'+recent(tasks)+calendar(tasks)+'</div>'+history():board(tasks))
+    ${page==='每日任务'?btn('dailyNew',icon('plus')+'新建每日任务','primary'):
+      btn('draw',icon('shuffle')+'随机任务','link')+btn('new',icon('plus')+'新建任务','primary')}</div>`+
+    (page==='每日任务'?dailyBoard():page==='总览'?'<div class="dashboard">'+recent(tasks)+calendar(tasks)+'</div>'+history():board(tasks))
   $('nav .selected').setAttribute('aria-current','page')
+  if($('#dailyDate')) $('#dailyDate').onchange=e=>{
+    const day=e.target.value
+    if(!validDay(day)||day>today()){
+      e.target.value=dailyDate||today()
+      return notice('请选择今天或更早的日期')
+    }
+    dailyDate=day===today()?'':day
+    render()
+    $('#dailyDate').focus()
+  }
   if($('#sort')) $('#sort').onchange=e=>{orders[page]=e.target.value;render();$('#sort').focus()}
   if($('#filter')) $('#filter').onchange=e=>{filter=e.target.value;render();$('#filter').focus()}
 }
@@ -364,7 +418,7 @@ function range(){
   },'查看')
 }
 $('#files').onclick=()=>run(()=>dialog('数据管理',`
-  <p>数据仅保存在当前浏览器。导出包含子板块、任务资料和完整进度日志，含已删除任务，请妥善保管。</p>
+  <p>数据仅保存在当前浏览器。导出包含每日任务历史和原因、子板块、普通任务资料和完整进度日志，含已删除任务，请妥善保管。</p>
   ${btn('export','导出 JSON 文件','primary')}
   <label>导入并替换当前数据<input id="file" type="file" accept=".json"></label>
   <p>导入前自动保留一份本地备份。再次导入或恢复时，备份会更新。</p>
@@ -372,7 +426,7 @@ $('#files').onclick=()=>run(()=>dialog('数据管理',`
   ${btn('migration','恢复升级前的数据','outline')}`))
 async function replace(file){
   const list=unpack(file)
-  if(confirm(`将用 ${list.groups.size} 个子板块、${list.tasks.size} 条任务（含已删除）和 ${list.events.length} 条事件替换当前全部数据，确认继续？`)) await persist(list,true)
+  if(confirm(`将用 ${list.daily.size} 条每日任务、${list.groups.size} 个子板块、${list.tasks.size} 条普通任务（含已删除）和 ${list.events.length} 条事件替换当前全部数据，确认继续？`)) await persist(list,true)
 }
 form.onchange=e=>{
   if(e.target.id==='file'&&e.target.files.length) run(async()=>{
@@ -389,7 +443,7 @@ document.addEventListener('click',e=>{
     const t=state.tasks.get(id)
     switch(act){
       case 'close': return modal.close()
-      case 'page': page=id;group='';filter='全部';break
+      case 'page': page=id;group='';filter='全部';dailyDate='';break
       case 'group': group=id;break
       case 'addGroup': return dialog('新建子板块 · '+page,groupInput,async()=>{
         const g=newGroup(page)
@@ -397,6 +451,19 @@ document.addEventListener('click',e=>{
         group=g.id;render()
       })
       case 'new':return editor()
+      case 'dailyNew':return dailyEditor()
+      case 'dailyToday':dailyDate='';break
+      case 'dailyEdit':
+        if(lastDay!==today()) return refreshDay()
+        return dailyEditor(database.daily.get(id))
+      case 'dailyToggle':{
+        if(lastDay!==today()) return refreshDay()
+        const task=dailyOn(database.daily.get(id))
+        return saveDaily(id,{...task,done:!task.done})
+      }
+      case 'dailyDelete':
+        if(confirm('确认删除每日任务「'+database.daily.get(id).name+'」？历史记录会保留。')) await saveDaily(id)
+        return
       case 'draw':return randomDialog()
       case 'edit':return editor(t)
       case 'part':return addPart()
@@ -456,12 +523,15 @@ async function init(){
   }
 }
 let lastDay=today()
-setInterval(()=>{
+function refreshDay(){
   if(ready&&lastDay!==today()&&!modal.open){
     if(start===lastDay&&end===start) start=end=today()
     if(month===lastDay.slice(0,7)) month=today().slice(0,7)
     lastDay=today()
     render()
   }
-},30000)
+}
+setInterval(refreshDay,30000)
+document.addEventListener('visibilitychange',refreshDay)
+modal.addEventListener('close',refreshDay)
 init()

@@ -18,9 +18,43 @@ const named=s=>typeof s==='string' && s.trim() && s.length<=120
 function check(ok,message='事件或任务数据无效'){
   if(!ok) throw Error(message)
 }
-const format='ordivium-hybrid-v2'
-const emptyData=()=>({groups:new Map(),tasks:new Map(),events:[]})
-const pack=db=>({format,groups:[...db.groups.values()],tasks:[...db.tasks.values()],events:db.events})
+const format='ordivium-hybrid-v3'
+const emptyData=()=>({groups:new Map(),tasks:new Map(),events:[],daily:new Map()})
+const pack=db=>({format,groups:[...db.groups.values()],tasks:[...db.tasks.values()],events:db.events,daily:[...db.daily.values()]})
+function dailyOn(task,day=today()){
+  const result=task.records[day]
+  return {id:task.id,name:task.name,done:result===true,reason:typeof result==='string'?result:''}
+}
+function dailyList(db,day=today(),now=today()){
+  return [...db.daily.values()].filter(t=>t.created<=day&&
+    (!t.deleted||day<t.deleted||(day===t.deleted&&day<now))).map(t=>dailyOn(t,day))
+}
+function validateDaily(t){
+  check(validId(t?.id)&&named(t.name),'请填写每日任务名称')
+  check(validDay(t.created)&&(t.deleted===null||validDay(t.deleted)&&t.deleted>=t.created)&&
+    t.records&&typeof t.records==='object'&&!Array.isArray(t.records),'每日任务日期或记录无效')
+  for(const [day,value] of Object.entries(t.records)){
+    check(validDay(day)&&day>=t.created&&(!t.deleted||day<=t.deleted)&&
+      (value===true||typeof value==='string'&&value.trim()&&value.length<=500),'每日任务状态或原因无效')
+  }
+}
+function changeDaily(db,id,values,day=today()){
+  const daily=new Map(db.daily)
+  const old=id?daily.get(id):{id:uid(),created:day,deleted:null,records:{}}
+  check(old&&!old.deleted&&old.created<=day,'每日任务不存在或日期无效')
+  const task={...old,records:{...old.records}}
+  if(values){
+    const {name,done,reason}=values
+    check(typeof done==='boolean'&&typeof reason==='string','每日任务状态或原因无效')
+    task.name=name.trim()
+    // 每天只存完成标记或原因，无记录即未完成。
+    if(done||reason.trim()) task.records[day]=done||reason.trim()
+    else delete task.records[day]
+  }else task.deleted=day
+  validateDaily(task)
+  daily.set(task.id,task)
+  return {...db,daily}
+}
 function validateStamp(e,ids,version){
   check(e.version===version && validId(e.id) && !ids.has(e.id) && validDay(e.day)
     && typeof e.at==='string' && Number.isFinite(Date.parse(e.at)))
@@ -67,7 +101,7 @@ function applyCommand(db,current,{type,data:t,id=uid(),at=new Date().toISOString
   current.set(t.id,t)
 }
 function prepare(db,state,batch){
-  const next={groups:new Map(db.groups),tasks:new Map(db.tasks),events:db.events.slice()}
+  const next={...db,groups:new Map(db.groups),tasks:new Map(db.tasks),events:db.events.slice()}
   const current=new Map(state.tasks)
   for(const command of batch) applyCommand(next,current,command)
   return next
@@ -122,7 +156,15 @@ function unpack(file){
       applyCommand(db,current,e)
     }
   }else{
-    check((file.format===format||file.format==='xingji-hybrid-v2')&&Array.isArray(file.groups)&&Array.isArray(file.tasks),'文件格式或版本不支持')
+    check([format,'ordivium-hybrid-v2','xingji-hybrid-v2'].includes(file.format)&&Array.isArray(file.groups)&&Array.isArray(file.tasks),'文件格式或版本不支持')
+    if(file.format===format){
+      check(Array.isArray(file.daily),'缺少每日任务数据')
+      for(const task of file.daily){
+        validateDaily(task)
+        check(!db.daily.has(task.id),'每日任务标识重复')
+        db.daily.set(task.id,task)
+      }
+    }
     const current=new Map()
     for(const g of file.groups) applyCommand(db,current,{type:'group',data:g})
     for(const t of file.tasks){
@@ -140,6 +182,12 @@ const storageLayer=(()=>{
   let db,revision
   const stores=['groups','tasks','events','meta']
   function writeRows(tx,next,previous){
+    if(next.daily!==previous?.daily){
+      const meta=tx.objectStore('meta')
+      if(!previous) meta.delete(dailyKeys())
+      for(const [id,row] of next.daily) if(previous?.daily.get(id)!==row) meta.put(row,'daily:'+id)
+    }
+    if(previous&&next.tasks===previous.tasks&&next.groups===previous.groups&&next.events===previous.events) return
     for(const name of ['groups','tasks']){
       const table=tx.objectStore(name)
       if(!previous) table.clear()
@@ -149,6 +197,7 @@ const storageLayer=(()=>{
     if(!previous) log.clear()
     for(const e of next.events.slice(previous?.events.length??0)) log.add(e)
   }
+  const dailyKeys=()=>IDBKeyRange.bound('daily:','daily;',false,true)
   async function open(){
     db=await new Promise((resolve,reject)=>{
       const req=indexedDB.open('xingji',2)
@@ -184,10 +233,12 @@ const storageLayer=(()=>{
       const tx=db.transaction(stores)
       const [groups,tasks,events]=stores.slice(0,3).map(name=>tx.objectStore(name).getAll())
       const rev=tx.objectStore('meta').get('revision')
+      const daily=tx.objectStore('meta').getAll(dailyKeys())
       tx.onabort=()=>reject(tx.error||Error('读取失败'))
       tx.oncomplete=()=>{
         try{
-          const data=unpack({format,groups:groups.result.sort((a,b)=>a.position-b.position),tasks:tasks.result,events:events.result})
+          const data=unpack({format,groups:groups.result.sort((a,b)=>a.position-b.position),tasks:tasks.result,events:events.result,
+            daily:daily.result})
           revision=rev.result
           resolve(data)
         }catch(err){reject(err)}

@@ -165,3 +165,13 @@ form{padding-block:0 16px}
 #error{overflow-wrap:anywhere}
 #body>p{color:var(--dim)}
 #body>.line:first-child h2{font-size:18px}
+.daily{--color:var(--accent)}
+.daily .row{grid-template-columns:minmax(0,1fr) auto;align-items:center}
+.daily .row small{white-space:pre-wrap}
+.mast [data-act="dailyNew"]{margin-left:auto}
+@media(max-width:1250px){
+ .bar{gap:2%}
+ nav button{padding:8px;gap:5px}
+}
+@media(max-width:1000px){.tools span{display:none}}
+@media(max-width:550px){nav button svg{display:none}nav{flex-wrap:wrap}}

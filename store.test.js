@@ -3,8 +3,8 @@ const {test}=require('node:test')
 const assert=require('node:assert/strict')
 const vm=require('node:vm')
 const code=require('node:fs').readFileSync(__dirname+'/store.js','utf8')
-const {uid,prepare,replay,deadline,pack,unpack}=vm.runInNewContext(
-  code+'\n;({uid,prepare,replay,deadline,pack,unpack})',{crypto:require('node:crypto')}
+const {uid,prepare,replay,deadline,pack,unpack,changeDaily,dailyList}=vm.runInNewContext(
+  code+'\n;({uid,prepare,replay,deadline,pack,unpack,changeDaily,dailyList})',{crypto:require('node:crypto')}
 )
 const group={id:uid(),area:'物理',name:'练习'}
 const task={id:uid(),group:group.id,name:'练习题',people:'',work:'',kind:'软性',due:'2028-02',
@@ -28,7 +28,8 @@ test('按本地日期回看完成、重新打开和删除，导出再导入保�
 })
 test('旧版混合备份导入后以 Ordivium 格式导出，保留全部记录',()=>{
   const file=pack(unpack(legacy(log)))
-  assert.equal(file.format,'ordivium-hybrid-v2')
+  assert.equal(file.format,'ordivium-hybrid-v3')
+  assert.deepEqual(pack(unpack({...file,format:'ordivium-hybrid-v2',daily:undefined})),file)
   assert.deepEqual(pack(unpack({...file,format:'xingji-hybrid-v2'})),file)
 })
 test('月份截止日期兼容闰年及跨年',()=>{
@@ -78,4 +79,39 @@ test('混合备份拒绝缺失的记录、重复事件、错误类型和冲突�
     {events:[first,{...second,type:'progress'}]},{tasks:[{...saved.tasks[0],progress:80}]}]){
     assert.throws(()=>unpack({...saved,...patch}))
   }
+})
+
+test('每日任务按日期覆盖，空白日默认未完成，删除后历史仍可回看',()=>{
+  const initial=unpack(legacy(log))
+  const values={name:'散步',done:false,reason:'下雨'}
+  const day=n=>'2028-03-0'+n
+  let db=changeDaily(initial,null,values,day(2))
+  const [id]=db.daily.keys()
+  db=changeDaily(db,id,{...values,reason:'出差'},day(2))
+  db=changeDaily(db,id,{...values,done:true},day(4))
+  db=changeDaily(db,id,{...values,reason:''},day(4))
+  assert.equal(dailyList(db,day(4))[0].done,false)
+  db=changeDaily(db,id,{...values,done:true},day(4))
+  db=changeDaily(db,id,null,day(5))
+  assert.equal(db.events,initial.events)
+  assert.equal(Object.keys(db.daily.get(id).records).length,2)
+  db=unpack(JSON.parse(JSON.stringify(pack(db))))
+  const list=n=>dailyList(db,day(n),day(6))
+  assert.equal(list(1).length,0)
+  assert.equal(list(2)[0].reason,'出差')
+  assert.equal(list(3)[0].done,false)
+  assert.equal(list(3)[0].reason,'')
+  assert.equal(list(4)[0].done,true)
+  assert.equal(list(4)[0].reason,'')
+  assert.equal(dailyList(db,day(5),day(5)).length,0)
+  assert.equal(list(6).length,0)
+})
+test('拒绝损坏或重复的每日任务，不修改原数据',()=>{
+  const file=pack(unpack(legacy([])))
+  const row={id:uid(),name:'散步',created:'2028-03-02',deleted:null,records:{}}
+  for(const daily of [null,[row,row],[{...row,deleted:'2028-03-01'}],
+    [{...row,records:{'2028-03-01':true}}],[{...row,records:{'2028-03-02':30}}]]){
+    assert.throws(()=>unpack({...file,daily}))
+  }
+  assert.equal(file.daily.length,0)
 })
