@@ -168,6 +168,13 @@ form{padding-block:0 16px}
 .daily{--color:var(--accent)}
 .daily .row{grid-template-columns:minmax(0,1fr) auto;align-items:center}
 .daily .row small{white-space:pre-wrap}
+.quick-reason{display:flex;align-items:center;gap:8px;width:min(50%,520px);margin-left:12px}
+.quick-reason textarea{flex:1;padding:5px 10px;resize:vertical}
+.quick-reason .outline:not(:disabled){color:var(--accent);border-color:currentColor}
+@media(max-width:650px){
+ .daily article{flex-wrap:wrap}
+ .quick-reason{width:100%;margin-left:25px}
+}
 .mast [data-act="dailyNew"]{margin-left:auto}
 @media(max-width:1250px){
  .bar{gap:2%}

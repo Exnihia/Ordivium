@@ -147,28 +147,68 @@ function board(tasks){
     ${list.map(taskRow).join('')||empty('暂无任务',groups.length?'可以新建任务或切换筛选条件':'点击「新建任务」即可同时创建子板块')}</section>`
 }
 let dailyDate=''
+const reasonDrafts=new Map()
+function quickReason(t){
+  const draft=reasonDrafts.get(t.id)??t.reason
+  return `<div class="quick-reason">
+    <textarea rows="1" maxlength="500" data-reason="${t.id}" aria-label="${esc(t.name)}的未完成原因"
+      placeholder="未完成原因（选填）">${esc(draft)}</textarea>
+    <button type="button" class="outline" data-act="saveReason:${t.id}" ${draft===t.reason?'disabled':''}>保存</button>
+  </div>`
+}
+main.addEventListener('input',e=>{
+  const field=e.target,id=field.dataset.reason
+  if(!id) return
+  const changed=field.value!==dailyOn(database.daily.get(id),lastDay).reason
+  if(changed) reasonDrafts.set(id,field.value)
+  else reasonDrafts.delete(id)
+  field.nextElementSibling.disabled=!changed
+})
+main.addEventListener('keydown',e=>{
+  if(!e.target.dataset.reason||e.isComposing||e.key!=='Enter'||e.shiftKey) return
+  e.preventDefault()
+  e.target.nextElementSibling.click()
+})
 function dailyBoard(){
   const now=today(),day=dailyDate||now,tasks=dailyList(database,day,now)
   const rows=tasks.map(t=>{
     const content=`<span><b class="${t.done?'done':''}">${esc(t.name)}</b>
-      ${t.reason?'<small>未完成原因 · '+esc(t.reason)+'</small>':''}</span>
+      ${dailyDate&&t.reason?'<small>未完成原因 · '+esc(t.reason)+'</small>':''}</span>
       <em>${t.done?'已完成':'未完成'}</em>`
     if(dailyDate) return `<article><div class="row">${content}</div></article>`
     return `<article>
       ${btn('dailyToggle:'+t.id,t.done?icon('check'):'','tick '+(t.done?'checked':''),t.done?'标为未完成':'标为完成')}
-      ${btn('dailyEdit:'+t.id,content,'row')}</article>`
+      ${btn('dailyEdit:'+t.id,content,'row')}
+      ${t.done?'':quickReason(t)}</article>`
   }).join('')
   return `<section class="board daily"><div class="line">
     <label>查看日期 <input id="dailyDate" type="date" value="${day}" max="${now}"></label>
     ${dailyDate?btn('dailyToday','回到今天','outline'):''}
     <strong>已完成 ${tasks.filter(t=>t.done).length} / ${tasks.length}</strong>
-    <small>${dailyDate?'历史记录仅供查看':'每天零点重新开始，点击任务可填写未完成原因'}</small></div>
+    <small>${dailyDate?'历史记录仅供查看':'每天零点重新开始，填写原因后按 Enter 或点击保存'}</small></div>
     ${rows||empty('暂无每日任务',dailyDate?'这一天没有每日任务':'新建一次，每天都会出现在这里')}</section>`
 }
-async function saveDaily(id,values){
+async function writeDaily(id,values){
   const next=changeDaily(database,id,values)
   await storageLayer.write(next,database,false)
   database=next
+  reasonDrafts.delete(id)
+}
+async function saveReason(id,field){
+  const values={...dailyOn(database.daily.get(id)),reason:field.value}
+  await writeDaily(id,values)
+  if(field.value!==values.reason){
+    reasonDrafts.set(id,field.value)
+    field.nextElementSibling.disabled=false
+    return
+  }
+  field.value=values.reason.trim()
+  field.nextElementSibling.disabled=true
+  field.focus()
+  notice('原因已保存')
+}
+async function saveDaily(id,values){
+  await writeDaily(id,values)
   dailyDate=''
   modal.close()
   render()
@@ -177,6 +217,7 @@ async function saveDaily(id,values){
 }
 function dailyEditor(task){
   const day=today(),t=task?dailyOn(task,day):{name:'',done:false,reason:''}
+  if(reasonDrafts.has(t.id)) t.reason=reasonDrafts.get(t.id)
   dialog(task?'编辑每日任务':'新建每日任务',`
     <label>任务名称<input id="dailyName" maxlength="120" required value="${esc(t.name)}"></label>
     <label>今日状态<select id="dailyStatus">${opt('no','未完成',t.done?'yes':'no')}${opt('yes','已完成',t.done?'yes':'no')}</select></label>
@@ -240,7 +281,7 @@ async function persist(batch,replace=false){
   database=next
   state=projection
   modal.close()
-  if(replace){page='总览';group='';start=end=today()}
+  if(replace){page='总览';group='';start=end=today();reasonDrafts.clear()}
   render()
   notice(replace?'已导入，原数据已备份':'已保存')
 }
@@ -453,6 +494,10 @@ document.addEventListener('click',e=>{
       case 'new':return editor()
       case 'dailyNew':return dailyEditor()
       case 'dailyToday':dailyDate='';break
+      case 'saveReason':{
+        if(lastDay!==today()) return refreshDay()
+        return saveReason(id,el.previousElementSibling)
+      }
       case 'dailyEdit':
         if(lastDay!==today()) return refreshDay()
         return dailyEditor(database.daily.get(id))
@@ -528,6 +573,7 @@ function refreshDay(){
     if(start===lastDay&&end===start) start=end=today()
     if(month===lastDay.slice(0,7)) month=today().slice(0,7)
     lastDay=today()
+    reasonDrafts.clear()
     render()
   }
 }
