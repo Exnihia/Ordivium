@@ -170,23 +170,30 @@ main.addEventListener('keydown',e=>{
   e.target.nextElementSibling.click()
 })
 function dailyBoard(){
-  const now=today(),day=dailyDate||now,tasks=dailyList(database,day,now)
+  const home=page==='总览',now=today(),day=home?now:dailyDate||now
+  const past=day!==now,tasks=dailyList(database,day,now)
   const rows=tasks.map(t=>{
     const content=`<span><b class="${t.done?'done':''}">${esc(t.name)}</b>
-      ${dailyDate&&t.reason?'<small>未完成原因 · '+esc(t.reason)+'</small>':''}</span>
+      ${past&&t.reason?'<small>未完成原因 · '+esc(t.reason)+'</small>':''}</span>
       <em>${t.done?'已完成':'未完成'}</em>`
-    if(dailyDate) return `<article><div class="row">${content}</div></article>`
+    if(past) return `<article><div class="row">${content}</div></article>`
     return `<article>
       ${btn('dailyToggle:'+t.id,t.done?icon('check'):'','tick '+(t.done?'checked':''),t.done?'标为未完成':'标为完成')}
       ${btn('dailyEdit:'+t.id,content,'row')}
       ${t.done?'':quickReason(t)}</article>`
   }).join('')
+  const count=`<strong>已完成 ${tasks.filter(t=>t.done).length} / ${tasks.length}</strong>`
+  if(home) return `<section class="board daily daily-home"><div class="line">
+    ${heading('每日任务','每日任务')}${tasks.length?count:'<small>暂无每日任务</small>'}
+    ${btn('dailyNew',icon('plus')+'新建每日任务','link')}
+    ${btn('page:每日任务','查看历史'+icon('arrow'),'outline')}</div>
+    ${rows?'<div class="daily-list">'+rows+'</div>':''}</section>`
   return `<section class="board daily"><div class="line">
     <label>查看日期 <input id="dailyDate" type="date" value="${day}" max="${now}"></label>
-    ${dailyDate?btn('dailyToday','回到今天','outline'):''}
-    <strong>已完成 ${tasks.filter(t=>t.done).length} / ${tasks.length}</strong>
-    <small>${dailyDate?'历史记录仅供查看':'每天零点重新开始，填写原因后按 Enter 或点击保存'}</small></div>
-    ${rows||empty('暂无每日任务',dailyDate?'这一天没有每日任务':'新建一次，每天都会出现在这里')}</section>`
+    ${past?btn('dailyToday','回到今天','outline'):''}
+    ${count}
+    <small>${past?'历史记录仅供查看':'每天零点重新开始，填写原因后按 Enter 或点击保存'}</small></div>
+    ${rows||empty('暂无每日任务',past?'这一天没有每日任务':'新建一次，每天都会出现在这里')}</section>`
 }
 async function writeDaily(id,values){
   const next=changeDaily(database,id,values)
@@ -237,7 +244,7 @@ function render(){
     <span>${d.getMonth()+1}月${d.getDate()}日 · 星期${week[(d.getDay()+6)%7]}</span>
     ${page==='每日任务'?btn('dailyNew',icon('plus')+'新建每日任务','primary'):
       btn('draw',icon('shuffle')+'随机任务','link')+btn('new',icon('plus')+'新建任务','primary')}</div>`+
-    (page==='每日任务'?dailyBoard():page==='总览'?'<div class="dashboard">'+recent(tasks)+calendar(tasks)+'</div>'+history():board(tasks))
+    (page==='每日任务'?dailyBoard():page==='总览'?dailyBoard()+'<div class="dashboard">'+recent(tasks)+calendar(tasks)+'</div>'+history():board(tasks))
   $('nav .selected').setAttribute('aria-current','page')
   if($('#dailyDate')) $('#dailyDate').onchange=e=>{
     const day=e.target.value

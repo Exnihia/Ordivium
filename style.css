@@ -166,6 +166,10 @@ form{padding-block:0 16px}
 #body>p{color:var(--dim)}
 #body>.line:first-child h2{font-size:18px}
 .daily{--color:var(--accent)}
+.daily-home{margin-bottom:20px;padding-block:14px}
+.daily-home .line{margin-bottom:0}
+.daily-list{margin-top:12px;max-height:32vh;overflow:auto}
+.daily-list article:last-child{margin-bottom:0}
 .daily .row{grid-template-columns:minmax(0,1fr) auto;align-items:center}
 .daily .row small{white-space:pre-wrap}
 .quick-reason{display:flex;align-items:center;gap:8px;width:min(50%,520px);margin-left:12px}
