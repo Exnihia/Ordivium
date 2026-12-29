@@ -172,11 +172,17 @@ form{padding-block:0 16px}
 .daily-list article:last-child{margin-bottom:0}
 .daily .row{grid-template-columns:minmax(0,1fr) auto;align-items:center}
 .daily .row small{white-space:pre-wrap}
+.daily article{flex-wrap:wrap}
+.daily-items{flex:0 0 100%;display:flex;flex-wrap:wrap;gap:4px 12px;padding-left:25px}
+.daily-items button{padding:4px 6px;gap:7px;text-align:left;font-size:13px}
+.daily-items .tick{display:grid;place-items:center;width:16px;height:16px;border-radius:5px}
+.daily-items .tick svg{width:14px;height:14px}
+.daily-items .done{color:var(--dim)}
+.daily-items button:disabled{opacity:1;cursor:default}
 .quick-reason{display:flex;align-items:center;gap:8px;width:min(50%,520px);margin-left:12px}
 .quick-reason textarea{flex:1;padding:5px 10px;resize:vertical}
 .quick-reason .outline:not(:disabled){color:var(--accent);border-color:currentColor}
 @media(max-width:650px){
- .daily article{flex-wrap:wrap}
  .quick-reason{width:100%;margin-left:25px}
 }
 .mast [data-act="dailyNew"]{margin-left:auto}

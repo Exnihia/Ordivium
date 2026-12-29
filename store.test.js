@@ -3,8 +3,8 @@ const {test}=require('node:test')
 const assert=require('node:assert/strict')
 const vm=require('node:vm')
 const code=require('node:fs').readFileSync(__dirname+'/store.js','utf8')
-const {uid,prepare,replay,deadline,pack,unpack,changeDaily,dailyList}=vm.runInNewContext(
-  code+'\n;({uid,prepare,replay,deadline,pack,unpack,changeDaily,dailyList})',{crypto:require('node:crypto')}
+const {uid,prepare,replay,deadline,pack,unpack,changeDaily,dailyList,editDetails}=vm.runInNewContext(
+  code+'\n;({uid,prepare,replay,deadline,pack,unpack,changeDaily,dailyList,editDetails})',{crypto:require('node:crypto')}
 )
 const group={id:uid(),area:'物理',name:'练习'}
 const task={id:uid(),group:group.id,name:'练习题',people:'',work:'',kind:'软性',due:'2028-02',
@@ -114,4 +114,35 @@ test('拒绝损坏或重复的每日任务，不修改原数据',()=>{
     assert.throws(()=>unpack({...file,daily}))
   }
   assert.equal(file.daily.length,0)
+})
+test('每日清单按天保存部分完成、原因和当时的事项，不追加事件',()=>{
+  const first='2028-04-01',second='2028-04-02',third='2028-04-03'
+  const initial=unpack(legacy([]))
+  const items=editDetails([],'热身\n慢跑\n拉伸')
+  const values={name:'锻炼',items,done:false,reason:'下雨'}
+  let db=changeDaily(initial,null,values,first)
+  const [id]=db.daily.keys()
+  items[1].done=true
+  db=changeDaily(db,id,values,first)
+  const reordered=editDetails(items,'慢跑\n热身\n拉伸')
+  assert.equal(reordered[0].done,true)
+  db=changeDaily(db,id,{...values,items:reordered},first)
+  assert.equal(dailyList(db,second)[0].items.some(i=>i.done),false)
+  db=changeDaily(db,id,{...values,items:editDetails([],'跳绳\n热身'),done:true},second)
+  db=changeDaily(db,id,{...dailyList(db,third)[0],done:true},third)
+  assert.equal(db.events,initial.events)
+  const file=JSON.parse(JSON.stringify(pack(db)))
+  assert.deepEqual(file.daily[0].checks,{[first]:[0]})
+  assert.equal(Object.keys(file.daily[0].details).length,2)
+  const restored=unpack(file)
+  const day=dailyList(restored,first)[0]
+  assert.equal(day.reason,'下雨')
+  assert.equal(day.done,false)
+  assert.equal(day.items[0].name,'慢跑')
+  assert.equal(day.items[0].done,true)
+  assert.equal(dailyList(restored,second)[0].items.every(i=>i.done),true)
+  for(const invalid of [[3],[0,0],[-1],['1'],[0,1,2]]){
+    file.daily[0].checks[first]=invalid
+    assert.throws(()=>unpack(file))
+  }
 })

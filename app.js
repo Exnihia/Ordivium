@@ -169,18 +169,33 @@ main.addEventListener('keydown',e=>{
   e.preventDefault()
   e.target.nextElementSibling.click()
 })
+function dailyChecklist(t,past){
+  if(!t.items.length) return ''
+  const rows=t.items.map((item,i)=>`
+    <button type="button" role="checkbox" aria-checked="${item.done}" ${past?'disabled':`data-act="dailyItem:${t.id}:${i}"`}>
+      <span class="tick ${item.done?'checked':''}">${item.done?icon('check'):''}</span>
+      <span class="${item.done?'done':''}">${esc(item.name)}</span>
+    </button>`).join('')
+  return `<div class="daily-items" role="group" aria-label="${esc(t.name)}详情">${rows}</div>`
+}
+function dailyStatus(t){
+  const count=t.items.filter(item=>item.done).length
+  const label=t.done?'已完成':count?'部分完成':'未完成'
+  return t.items.length?label+' '+count+'/'+t.items.length:label
+}
 function dailyBoard(){
   const home=page==='总览',now=today(),day=home?now:dailyDate||now
   const past=day!==now,tasks=dailyList(database,day,now)
   const rows=tasks.map(t=>{
     const content=`<span><b class="${t.done?'done':''}">${esc(t.name)}</b>
       ${past&&t.reason?'<small>未完成原因 · '+esc(t.reason)+'</small>':''}</span>
-      <em>${t.done?'已完成':'未完成'}</em>`
-    if(past) return `<article><div class="row">${content}</div></article>`
+      <em class="${!t.done&&t.items.some(item=>item.done)?'hot':''}">${dailyStatus(t)}</em>`
+    const checklist=dailyChecklist(t,past)
+    if(past) return `<article><div class="row">${content}</div>${checklist}</article>`
     return `<article>
       ${btn('dailyToggle:'+t.id,t.done?icon('check'):'','tick '+(t.done?'checked':''),t.done?'标为未完成':'标为完成')}
       ${btn('dailyEdit:'+t.id,content,'row')}
-      ${t.done?'':quickReason(t)}</article>`
+      ${t.done?'':quickReason(t)}${checklist}</article>`
   }).join('')
   const count=`<strong>已完成 ${tasks.filter(t=>t.done).length} / ${tasks.length}</strong>`
   if(home) return `<section class="board daily daily-home"><div class="line">
@@ -214,28 +229,43 @@ async function saveReason(id,field){
   field.focus()
   notice('原因已保存')
 }
-async function saveDaily(id,values){
+async function saveDaily(id,values,itemAction){
+  const draft=itemAction&&!values.done?reasonDrafts.get(id):undefined
   await writeDaily(id,values)
+  if(draft!==undefined) reasonDrafts.set(id,draft)
   dailyDate=''
   modal.close()
   render()
-  if(id) main.querySelector(`[data-act="dailyToggle:${id}"]`)?.focus()
+  if(id) main.querySelector(`[data-act="${itemAction||'dailyToggle:'+id}"]`)?.focus()
   notice('已保存')
 }
 function dailyEditor(task){
-  const day=today(),t=task?dailyOn(task,day):{name:'',done:false,reason:''}
+  const day=today(),t=task?dailyOn(task,day):{name:'',done:false,reason:'',items:[]}
   if(reasonDrafts.has(t.id)) t.reason=reasonDrafts.get(t.id)
   dialog(task?'编辑每日任务':'新建每日任务',`
     <label>任务名称<input id="dailyName" maxlength="120" required value="${esc(t.name)}"></label>
-    <label>今日状态<select id="dailyStatus">${opt('no','未完成',t.done?'yes':'no')}${opt('yes','已完成',t.done?'yes':'no')}</select></label>
+    <label>详情（每行一件事，选填）<textarea id="dailyDetails" rows="4" placeholder="例如：颈部拉伸 5 分钟&#10;肩部放松 10 次">${esc(t.items.map(item=>item.name).join('\n'))}</textarea></label>
+    <small>逐项勾选后显示部分完成，全部勾完自动完成。整项勾选或取消会同步所有事项。</small>
+    <label>今日状态<select id="dailyStatus"><option value="no">未完成</option><option value="partial">部分完成</option><option value="yes">已完成</option></select></label>
     <label id="reasonField">未完成原因（选填）<textarea id="reason" rows="3" maxlength="500">${esc(t.reason)}</textarea></label>
     ${task?btn('dailyDelete:'+t.id,icon('trash')+'删除每日任务','danger'):''}`,()=>{
       check(day===today(),'已跨日，请复制需要保留的内容后关闭并重新打开编辑窗口')
-      return saveDaily(t.id,{name:$('#dailyName').value,done:status.value==='yes',reason:$('#reason').value})
+      const items=editDetails(t.items,details.value)
+      const done=status.value==='yes'
+      if(status.value==='no') items.forEach(item=>item.done=false)
+      return saveDaily(t.id,{name:$('#dailyName').value,items,done,reason:$('#reason').value})
     })
-  const status=$('#dailyStatus')
+  const status=$('#dailyStatus'),details=$('#dailyDetails')
   status.onchange=()=>$('#reasonField').hidden=status.value==='yes'
-  status.onchange()
+  details.oninput=()=>{
+    const items=editDetails(t.items,details.value)
+    const count=items.filter(item=>item.done).length
+    const partial=count>0&&count<items.length
+    status.querySelector('[value=partial]').hidden=!partial
+    status.value=partial?'partial':(items.length?count===items.length:t.done)?'yes':'no'
+    status.onchange()
+  }
+  details.oninput()
 }
 function render(){
   $('nav').innerHTML=tabs.map(a=>btn('page:'+a,icon(a)+a,areaClass(a)+(page===a?' selected':''))).join('')
@@ -486,7 +516,7 @@ form.onchange=e=>{
 document.addEventListener('click',e=>{
   const el=e.target.closest('[data-act]')
   if(!el) return
-  const [act,id]=el.dataset.act.split(':')
+  const [act,id,index]=el.dataset.act.split(':')
   run(async()=>{
     const t=state.tasks.get(id)
     switch(act){
@@ -508,9 +538,18 @@ document.addEventListener('click',e=>{
       case 'dailyEdit':
         if(lastDay!==today()) return refreshDay()
         return dailyEditor(database.daily.get(id))
+      case 'dailyItem':{
+        if(lastDay!==today()) return refreshDay()
+        const task=dailyOn(database.daily.get(id))
+        const item=task.items[index]
+        item.done=!item.done
+        task.done=task.items.every(i=>i.done)
+        return saveDaily(id,task,el.dataset.act)
+      }
       case 'dailyToggle':{
         if(lastDay!==today()) return refreshDay()
         const task=dailyOn(database.daily.get(id))
+        task.items.forEach(item=>item.done=!task.done)
         return saveDaily(id,{...task,done:!task.done})
       }
       case 'dailyDelete':

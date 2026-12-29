@@ -21,9 +21,21 @@ function check(ok,message='事件或任务数据无效'){
 const format='ordivium-hybrid-v3'
 const emptyData=()=>({groups:new Map(),tasks:new Map(),events:[],daily:new Map()})
 const pack=db=>({format,groups:[...db.groups.values()],tasks:[...db.tasks.values()],events:db.events,daily:[...db.daily.values()]})
+function detailsOn(task,day){
+  const dates=Object.keys(task.details||{}).filter(d=>d<=day)
+  return dates.length?task.details[dates.sort().at(-1)]:[]
+}
 function dailyOn(task,day=today()){
   const result=task.records[day]
-  return {id:task.id,name:task.name,done:result===true,reason:typeof result==='string'?result:''}
+  const items=detailsOn(task,day).map((name,i)=>({name,done:result===true||!!task.checks?.[day]?.includes(i)}))
+  return {id:task.id,name:task.name,items,done:result===true,reason:typeof result==='string'?result:''}
+}
+function editDetails(items,text){
+  const remaining=items.slice()
+  return text.split('\n').map(s=>s.trim()).filter(Boolean).map(name=>{
+    const index=remaining.findIndex(item=>item.name===name)
+    return index<0?{name,done:false}:remaining.splice(index,1)[0]
+  })
 }
 function dailyList(db,day=today(),now=today()){
   return [...db.daily.values()].filter(t=>t.created<=day&&
@@ -37,6 +49,19 @@ function validateDaily(t){
     check(validDay(day)&&day>=t.created&&(!t.deleted||day<=t.deleted)&&
       (value===true||typeof value==='string'&&value.trim()&&value.length<=500),'每日任务状态或原因无效')
   }
+  if(t.details===undefined&&t.checks===undefined) return
+  for(const map of [t.details,t.checks]){
+    check(map&&typeof map==='object'&&!Array.isArray(map),'每日任务详情无效')
+    for(const day of Object.keys(map)) check(validDay(day)&&day>=t.created&&(!t.deleted||day<=t.deleted),'详情日期无效')
+  }
+  for(const names of Object.values(t.details)){
+    check(Array.isArray(names)&&names.every(s=>named(s)&&!/[\r\n]/.test(s)),'每件事请填写一行，最多 120 字')
+  }
+  for(const [day,indexes] of Object.entries(t.checks)){
+    const size=detailsOn(t,day).length
+    check(t.records[day]!==true&&Array.isArray(indexes)&&indexes.length>0&&indexes.length<size&&
+      new Set(indexes).size===indexes.length&&indexes.every(i=>Number.isInteger(i)&&i>=0&&i<size),'每日勾选记录无效')
+  }
 }
 function changeDaily(db,id,values,day=today()){
   const daily=new Map(db.daily)
@@ -44,9 +69,22 @@ function changeDaily(db,id,values,day=today()){
   check(old&&!old.deleted&&old.created<=day,'每日任务不存在或日期无效')
   const task={...old,records:{...old.records}}
   if(values){
-    const {name,done,reason}=values
+    const {name,done,reason,items=dailyOn(old,day).items}=values
     check(typeof done==='boolean'&&typeof reason==='string','每日任务状态或原因无效')
     task.name=name.trim()
+    // 仅在清单变化时保存一份模板，部分完成时只存当天勾选的位置。
+    if(items.length||old.details){
+      task.details={...old.details}
+      task.checks={...old.checks}
+      delete task.details[day]
+      const previous=detailsOn(task,day)
+      if(previous.length!==items.length||items.some((item,i)=>item.name!==previous[i])){
+        task.details[day]=items.map(item=>item.name)
+      }
+      const checked=items.flatMap((item,i)=>item.done?[i]:[])
+      if(!done&&checked.length&&checked.length<items.length) task.checks[day]=checked
+      else delete task.checks[day]
+    }
     // 每天只存完成标记或原因，无记录即未完成。
     if(done||reason.trim()) task.records[day]=done||reason.trim()
     else delete task.records[day]
